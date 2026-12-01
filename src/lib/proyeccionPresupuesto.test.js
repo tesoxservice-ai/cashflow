@@ -526,3 +526,21 @@ test('el detalle de una venta proyectada muestra las ventas registradas de la mi
   const fila = calcularVentasProyectadas(ventas, movs, [], OBRAS, HOY)[0]
   assert.equal(fila.ventaReal, d.total)
 })
+
+test('el gasto de octubre sin facturar sigue proyectado después del 1/12 (no desaparece al cambiar de mes)', () => {
+  const hoyDic = new Date(2026, 11, 1) // 1/12/2026: octubre se pagaba en noviembre, pero quedan líneas sin pagar
+  const calc = (movs, fechas, pres = PRES) => unificar(calcularGastosProyectados(pres, movs, fechas, OBRAS, hoyDic))
+  const fechas = [{ obra_id: 'o1', rubro_id: 'r1', periodo: '2026-10-01', fecha_estimada: '2026-12-16' }]
+  const filas = calc([], fechas)
+  assert.equal(filas.length, PRES.length)
+  assert.equal(filas.find(f => f.obra_id === 'o1' && f.rubro_id === 'r1').fechaPago, '2026-12-16')
+  assert.equal(filas.reduce((s, f) => s + f.saldoProyectado, 0), PRES.reduce((s, p) => s + p.monto, 0))
+  // lo facturado lo descuenta y lo cerrado deja de contar
+  const factura = { categoria: 'factura', tipo: 'egreso', obra_id: 'o2', rubro_id: 'r1', periodo: '2026-10-01', monto_bruto: 60_000_000, estado_proyeccion: 'normal' }
+  assert.equal(calc([factura], []).find(f => f.obra_id === 'o2' && f.rubro_id === 'r1'), undefined)
+  const cerrada = [{ obra_id: 'o3', rubro_id: 'r1', periodo: '2026-10-01', cerrado: true }]
+  assert.equal(calc([], cerrada).find(f => f.obra_id === 'o3' && f.rubro_id === 'r1'), undefined)
+  // los períodos anteriores al pago a 30 días (septiembre) sí se cortan al terminar el mes
+  const sep = [{ obra_id: 'o1', rubro_id: 'r1', periodo: '2026-09-01', monto: 1_000_000 }]
+  assert.equal(calc([], [], sep).length, 0)
+})

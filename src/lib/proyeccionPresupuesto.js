@@ -167,11 +167,6 @@ function inicioMesDe(fecha) {
   return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-01`
 }
 
-function inicioMesAnteriorA(fecha) {
-  const d = new Date(fecha.getFullYear(), fecha.getMonth() - 1, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
-}
-
 // ─── Pago a 30 días: fecha por defecto de los gastos proyectados ──────────────
 
 // El gasto proyectado de este período en adelante se paga a 30 días (en miércoles del mes
@@ -434,15 +429,16 @@ function repartirEnMiercoles(lineas, periodo, precarga = {}) {
 // Devuelve: [{ obra_id, rubro_id, periodo, presupuestado, gastoReal, saldoProyectado, fechaPago }]
 export function calcularGastosProyectados(presupuestos, movimientos, fechasEstimadas = [], obras = [], hoy = new Date()) {
   const desde = inicioMesDe(hoy)
-  // Un período con pago a 30 días se sigue proyectando durante el mes en que se paga (octubre se
-  // paga en noviembre): si no, el 1/11 desaparecería justo cuando hay que pagarlo.
-  const desdeA30Dias = inicioMesAnteriorA(hoy)
+  // Un período con pago a 30 días se sigue proyectando mientras tenga saldo sin facturar, hasta que se
+  // pague (las facturas lo descuentan) o Finanzas lo cierre a mano: octubre se paga en noviembre, pero si
+  // al 1/12 todavía quedan líneas sin pagar (con fecha en diciembre) tienen que seguir contando. Antes se
+  // cortaban al terminar el mes de pago y esa plata desaparecía de la proyección sin que nadie la pagara.
   const obrasActivas = new Set(obras.map(o => o.id))
 
   const presPorClave = {}
   presupuestos.forEach(p => {
     if (!p.obra_id || !p.rubro_id || !p.periodo) return
-    if (p.periodo < desde && !(pagaA30Dias(p.periodo) && p.periodo >= desdeA30Dias)) return
+    if (p.periodo < desde && !pagaA30Dias(p.periodo)) return
     if (!obrasActivas.has(p.obra_id)) return
     const k = `${p.obra_id}|${p.rubro_id}|${p.periodo}`
     presPorClave[k] = (presPorClave[k] ?? 0) + Number(p.monto)
