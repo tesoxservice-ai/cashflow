@@ -13,7 +13,7 @@
 //   · ND después del pago: no se aplica; se carga como una factura nueva.
 
 import { importeBase, importeEfectivo, importeFacturado } from './importeEfectivo.js'
-import { mismoProveedor } from './importarFacturas.js'
+import { mismoProveedor } from './facturasTexto.js'
 
 const redondear = n => Math.round((Number(n) || 0) * 100) / 100
 

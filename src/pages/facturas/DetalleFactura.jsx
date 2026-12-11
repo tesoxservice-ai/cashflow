@@ -9,7 +9,7 @@ import { obtenerFactura, cambiarEstadoJonatan, agregarNota, cargarMaestros, actu
 import { pedidoPendiente } from '../../lib/facturasCambios'
 import { accionPorCambioDeEstado, ESTADOS_JONATAN } from '../../lib/facturasNegocio'
 import { netoConNotas, sePuedeEditar, armarLineaDeTiempo } from '../../lib/facturasUI'
-import { parseMonto } from '../../lib/importarFacturas'
+import { parseMonto } from '../../lib/facturasTexto'
 
 const AVISO_ESTADO = {
   crear_solicitud: 'Al cambiarlo, la factura le llega a Santiago para que la acepte.',

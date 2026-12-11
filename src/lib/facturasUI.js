@@ -7,7 +7,7 @@
 //   · agenda de pagos por semana,
 //   · neto de una factura con sus notas.
 
-import { mismoNro, mismoProveedor } from './importarFacturas.js'
+import { mismoNro, mismoProveedor } from './facturasTexto.js'
 import { validarFactura, aCentavos, deCentavos } from './facturasNegocio.js'
 
 export const PLAZOS = ['7', '10', '15', '30', 'pari passu']

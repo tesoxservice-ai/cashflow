@@ -8,7 +8,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../../context/AuthContext'
-import { puedeEditarPresupuestosEnFinanzas, puedeImportarFacturas, puedeGuardarSnapshots, puedeAprobarFacturas } from '../../../lib/permisos'
+import { puedeEditarPresupuestosEnFinanzas, puedeGuardarSnapshots, puedeAprobarFacturas } from '../../../lib/permisos'
 import { contarPendientes } from '../../../lib/facturasDatos'
 
 // Espacio que deja la barra lateral: a la izquierda en escritorio y arriba en celular.
@@ -80,15 +80,14 @@ function Item({ item, activo, onIr, globito }) {
   )
 }
 
-function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, puedeImportar, puedeFotos, puedeAprobar, pendientes }) {
-  // "Presupuestos" (alta y edición) e "Importar facturas" los ve solo quien tiene el permiso
+function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, puedeFotos, puedeAprobar, pendientes }) {
+  // "Presupuestos" (alta y edición) lo ve solo quien tiene el permiso
   const secciones = SECCIONES.map(sec => sec.titulo !== 'Gestión' ? sec : {
     ...sec,
     items: [
       ...sec.items,
       ...(puedeEditarPresupuestos ? [{ id: 'presupuestos', label: 'Presupuestos', ruta: '/finanzas/presupuestos' }] : []),
       ...(puedeAprobar ? [{ id: 'facturasAprobar', label: 'Facturas a aprobar', ruta: '/finanzas/facturas' }] : []),
-      ...(puedeImportar ? [{ id: 'importar', label: 'Importar facturas', ruta: '/finanzas/importar-facturas' }] : []),
     ],
   })
   // "Historial de proyecciones" (fotos): solo Santiago
@@ -138,7 +137,6 @@ function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, pu
 export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
   const { logout, user } = useAuth()
   const puedeEditarPresupuestos = puedeEditarPresupuestosEnFinanzas(user)
-  const puedeImportar = puedeImportarFacturas(user)
   const puedeFotos = puedeGuardarSnapshots(user, perfil)
   const puedeAprobar = puedeAprobarFacturas(user)
   const [pendientes, setPendientes] = useState(0)
@@ -152,7 +150,7 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
       {/* Escritorio: fija a la izquierda */}
       <aside className="hidden lg:block fixed inset-y-0 left-0 w-[232px] bg-white border-r border-slate-100
                         shadow-[8px_0_32px_rgba(15,23,42,0.04)] z-30">
-        <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
+        <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
       </aside>
 
       {/* Celular: barra superior + menú desplegable */}
@@ -169,7 +167,7 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
             <button onClick={() => setAbierto(false)} className="absolute top-4 right-3 w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-50 z-10">
               <Ico d={ICONOS.cerrar} />
             </button>
-            <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
+            <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
           </aside>
         </div>
       )}

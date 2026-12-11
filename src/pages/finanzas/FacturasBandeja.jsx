@@ -1,6 +1,6 @@
 // pages/finanzas/FacturasBandeja.jsx
 // Bandeja de Santiago: las facturas que Jonatan pasó a Pre Aprobada / Aprobada / OP DIRECTA y esperan su decisión.
-// Reemplaza a «Importar facturas». Solo Santiago (lib/permisos.js).
+// Solo Santiago (lib/permisos.js).
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'

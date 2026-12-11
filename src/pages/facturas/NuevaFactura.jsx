@@ -10,7 +10,7 @@ import { cargarMaestros, guardarFactura, obtenerFactura, proveedoresConocidos, b
 import { estadoComoPropuesta, diferencias, resumenParaGuardar, pedidoPendiente } from '../../lib/facturasCambios'
 import { validarFactura, FORMAS_PAGO, ESTADOS_JONATAN, aCentavos, deCentavos, repartirCentavos } from '../../lib/facturasNegocio'
 import { clasificarCoincidencias, PLAZOS, APROBADORES, sePuedeEditar } from '../../lib/facturasUI'
-import { parseMonto } from '../../lib/importarFacturas'
+import { parseMonto } from '../../lib/facturasTexto'
 
 const vacio = () => ({
   tipo: 'FC', proveedor: '', numero_factura: '', fecha_factura: '', importe_total: '', plazo: '', aprobador_obra: '',
