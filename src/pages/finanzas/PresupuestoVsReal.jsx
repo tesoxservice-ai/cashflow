@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
+import { conNotasAplicadas } from '../../lib/importeEfectivo'
 import { useAuth } from '../../context/AuthContext'
 import SidebarFinanzas, { CLASE_SIDEBAR } from './components/SidebarFinanzas'
 import { CARD, ico, CardResumen as CardPremium, CLS_LABEL, CLS_CAMPO, EstadoVacioPremium, CargandoPremium } from '../directorio/utilsDirectorio'
@@ -162,10 +163,12 @@ export default function PresupuestoVsReal() {
     setCargando(true); setError(''); setExpandidos(new Set())
     let qPres = supabase.from('presupuestos').select('id, rubro_id, concepto, monto, periodo').eq('obra_id', obraId)
     let qMov  = supabase.from('movimientos').select('id, rubro_id, concepto, proveedor_cliente, monto_bruto, periodo').eq('obra_id', obraId).eq('categoria', 'factura').eq('tipo', 'egreso')
+      .or('estado_proyeccion.is.null,estado_proyeccion.neq.no_cumple') // una factura anulada o marcada «no se cumple» no gasta
     if (!modoTodos) { qPres = qPres.eq('periodo', periodo); qMov = qMov.eq('periodo', periodo) }
-    const [{ data: dataPres, error: errPres }, { data: dataMov, error: errMov }] = await Promise.all([qPres, qMov])
+    const [{ data: dataPres, error: errPres }, { data: dataMov, error: errMov }, { data: dataNotas }] = await Promise.all([qPres, qMov, supabase.from('notas').select('*')])
     if (errPres || errMov) { setError('No se pudo cargar el análisis. Intentá de nuevo.'); setCargando(false); return }
-    setPresupuestos(dataPres ?? []); setMovimientos(dataMov ?? []); setCargando(false)
+    // Lo gastado es lo facturado neto de notas de crédito y débito.
+    setPresupuestos(dataPres ?? []); setMovimientos(conNotasAplicadas(dataMov ?? [], dataNotas ?? [])); setCargando(false)
   }, [obraId, periodo, modoTodos])
 
   useEffect(() => { cargarAnalisis() }, [cargarAnalisis])

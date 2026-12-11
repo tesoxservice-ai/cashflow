@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { clasificarCoincidencias, contarBandeja, agruparAgenda, lunesDe, netoConNotas, sePuedeEditar } from './facturasUI.js'
+
+test('duplicado exacto: mismo proveedor (aunque escrito distinto) + mismo número', () => {
+  const c = [{ origen: 'cash_flow', proveedor: 'FEITO DANIEL', numero_factura: '0001-00001234', monto: 500 }]
+  const r = clasificarCoincidencias(c, { proveedor: 'Daniel Feito', numero: '0001-00001234', monto: 999 })
+  assert.equal(r.exactas.length, 1); assert.equal(r.probables.length, 0)
+})
+test('duplicado probable: mismo número con el proveedor escrito muy distinto', () => {
+  const c = [{ proveedor: 'Constructora Norte SA', numero_factura: '7-3909', monto: 500 }]
+  const r = clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '7-3909', monto: 500 })
+  assert.equal(r.exactas.length, 0); assert.equal(r.probables.length, 1)
+})
+test('duplicado probable: mismo proveedor e importe con otro número', () => {
+  const c = [{ proveedor: 'Pinturas del Sur SRL', numero_factura: '0001-55', monto: 1000 }]
+  assert.equal(clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '0001-56', monto: 1000 }).probables.length, 1)
+  assert.equal(clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '0001-56', monto: 1001 }).probables.length, 0)
+})
+test('mismo importe con otro proveedor y otro número no es duplicado', () => {
+  const c = [{ proveedor: 'Otro Proveedor', numero_factura: '9', monto: 1000 }]
+  const r = clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '10', monto: 1000 })
+  assert.equal(r.exactas.length + r.probables.length, 0)
+})
+test('Excel convierte 7-3909 en fecha: se sigue detectando', () => {
+  const c = [{ proveedor: 'Proveedor SA', numero_factura: 'jul-09', monto: 1 }]
+  assert.equal(clasificarCoincidencias(c, { proveedor: 'Proveedor SA', numero: '7-3909', monto: 5 }).exactas.length, 1)
+})
+
+const obra = importe => ({ obra_id: 'o', rubro_id: 'r', periodo: '2026-12-01', importe })
+const pago = (importe, fecha, estado = 'programado') => ({ forma: 'transferencia', importe, fecha_pago: fecha, estado })
+
+test('bandeja: para completar, devueltas, esperando, vencen esta semana, vencidas y con nota', () => {
+  const hoy = '2026-12-09'
+  const facturas = [
+    { id: 'a', tipo: 'FC', decision: 'sin_solicitud', incorporada: false, importe_total: 100 },     // sin obras ni pagos
+    { id: 'b', tipo: 'FC', decision: 'devuelta', incorporada: false, importe_total: 100 },          // completa y devuelta
+    { id: 'c', tipo: 'FC', decision: 'pendiente_santiago', incorporada: false, importe_total: 100 },
+    { id: 'd', tipo: 'FC', decision: 'incorporada', incorporada: true, importe_total: 100 },        // vencida
+    { id: 'e', tipo: 'FC', decision: 'anulada', incorporada: false, importe_total: 100 },           // no cuenta
+    { id: 'n1', tipo: 'NC', decision: 'pendiente_santiago', factura_original_id: 'd', importe_total: 10 },
+  ]
+  const obras = { b: [obra(100)], c: [obra(100)], d: [obra(100)] }
+  const pagos = { b: [pago(100, '2026-12-30')], c: [pago(100, '2026-12-12')], d: [pago(100, '2026-12-01')] }
+  const r = contarBandeja(facturas, obras, pagos, hoy)
+  assert.deepEqual(r.paraCompletar, ['a'])
+  assert.deepEqual(r.devueltas, ['b'])
+  assert.deepEqual(r.esperando, ['c'])
+  assert.deepEqual(r.vencenSemana, ['c'])
+  assert.deepEqual(r.vencidas, ['d'])
+  assert.deepEqual(r.conNota, ['d'])
+})
+test('bandeja: un pago ya pagado no vence', () => {
+  const r = contarBandeja([{ id: 'x', tipo: 'FC', decision: 'incorporada', incorporada: true, importe_total: 5 }],
+    { x: [obra(5)] }, { x: [pago(5, '2026-12-01', 'pagado')] }, '2026-12-09')
+  assert.deepEqual(r.vencidas, [])
+})
+
+test('lunes de la semana', () => {
+  assert.equal(lunesDe('2026-12-09'), '2026-12-07') // miércoles
+  assert.equal(lunesDe('2026-12-07'), '2026-12-07')
+  assert.equal(lunesDe('2026-12-13'), '2026-12-07') // domingo
+})
+test('agenda: agrupa por semana y por día con totales', () => {
+  const g = agruparAgenda([
+    { fecha_pago: '2026-12-10', importe: 100.5 }, { fecha_pago: '2026-12-10', importe: 50 },
+    { fecha_pago: '2026-12-18', importe: 200 }, { fecha_pago: '2026-12-09', importe: 10 },
+  ])
+  assert.equal(g.length, 2)
+  assert.equal(g[0].semana, '2026-12-07'); assert.equal(g[0].total, 160.5)
+  assert.deepEqual(g[0].dias.map(d => d.fecha), ['2026-12-09', '2026-12-10'])
+  assert.equal(g[0].dias[1].total, 150.5)
+  assert.equal(g[1].semana, '2026-12-14')
+})
+
+test('neto: factura $10 M − NC $2 M + ND $0,5 M; las rechazadas no cuentan', () => {
+  const notas = [
+    { tipo: 'NC', importe_total: 2_000_000, decision: 'incorporada' },
+    { tipo: 'ND', importe_total: 500_000, decision: 'pendiente_santiago' },
+    { tipo: 'NC', importe_total: 999, decision: 'rechazada' },
+  ]
+  assert.equal(netoConNotas(10_000_000, notas), 8_500_000)
+  assert.equal(netoConNotas(10_000_000, []), 10_000_000)
+})
+test('se puede editar solo si no está incorporada, anulada ni rechazada', () => {
+  assert.equal(sePuedeEditar({ decision: 'sin_solicitud', incorporada: false }), true)
+  assert.equal(sePuedeEditar({ decision: 'devuelta', incorporada: false }), true)
+  assert.equal(sePuedeEditar({ decision: 'pendiente_santiago', incorporada: false }), true)
+  assert.equal(sePuedeEditar({ decision: 'incorporada', incorporada: true }), false)
+  assert.equal(sePuedeEditar({ decision: 'anulada', incorporada: false }), false)
+})
+
+import { describirEvento, armarLineaDeTiempo } from './facturasUI.js'
+
+test('línea de tiempo: describe cambios con antes y después, y ignora lo que no aporta', () => {
+  const e = describirEvento({ tipo: 'facturas.update', detalle: { antes: { fecha_cashflow: '2026-12-10', updated_at: 'a', decision: 'x' }, despues: { fecha_cashflow: '2026-12-20', updated_at: 'b', decision: 'y' } } })
+  assert.deepEqual(e.detalle, [{ campo: 'Fecha de cash flow', antes: '2026-12-10', despues: '2026-12-20' }])
+  assert.equal(describirEvento({ tipo: 'facturas.update', detalle: { antes: { decision: 'a' }, despues: { decision: 'b' } } }), null)
+  assert.equal(describirEvento({ tipo: 'algo.raro', detalle: {} }), null)
+})
+test('línea de tiempo: un guardado que toca varias obras y pagos se muestra una sola vez', () => {
+  const t = '2026-12-09T10:00:00.000Z'
+  const evs = [
+    { tipo: 'factura_pagos.insert', creado_en: t, detalle: {} }, { tipo: 'factura_pagos.insert', creado_en: t, detalle: {} },
+    { tipo: 'factura_obras.insert', creado_en: t, detalle: {} }, { tipo: 'factura_obras.insert', creado_en: t, detalle: {} },
+    { tipo: 'estado_jonatan', creado_en: t, detalle: { accion: 'crear_solicitud', estado_nuevo: 'Pre Aprobada', estado_anterior: 'Pendiente' } },
+  ]
+  const r = armarLineaDeTiempo(evs)
+  assert.equal(r.length, 3)
+  assert.match(r[2].titulo, /Pre Aprobada/)
+  assert.match(r[2].nota, /Santiago/)
+})

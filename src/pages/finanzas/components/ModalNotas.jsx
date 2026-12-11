@@ -39,7 +39,7 @@ export default function ModalNotas({ movimiento, onCerrar, userId }) {
     setCargando(true)
     const { data, error: err } = await supabase
       .from('notas')
-      .select('id, tipo_nota, numero_nota, monto, concepto, created_at')
+      .select('*')
       .eq('movimiento_id', movimiento.id)
       .order('created_at', { ascending: true })
     if (!err) setNotas(data ?? [])
@@ -168,6 +168,7 @@ export default function ModalNotas({ movimiento, onCerrar, userId }) {
                       {n.numero_nota && (
                         <span className="text-xs text-slate-500">Nº {n.numero_nota}</span>
                       )}
+                      {n.factura_nota_id && <span className="text-[11px] text-sky-700">de Facturas a Pagar{n.afecta_caja === false ? ' · crédito a favor (no cambia la caja)' : ''}</span>}
                     </div>
                     {n.concepto && (
                       <p className="text-slate-600 text-xs mt-0.5 truncate">{n.concepto}</p>
@@ -179,7 +180,9 @@ export default function ModalNotas({ movimiento, onCerrar, userId }) {
                     {n.tipo_nota === 'credito' ? '−' : '+'}{fmt(n.monto)}
                   </span>
                   {/* Eliminar */}
-                  {eliminando === n.id ? (
+                  {n.factura_nota_id ? (
+                    <span className="w-4 h-4 shrink-0" title="Se anula desde Facturas a aprobar" />
+                  ) : eliminando === n.id ? (
                     <span className="w-4 h-4 border-2 border-red-300 border-t-red-500
                                      rounded-full animate-spin shrink-0" />
                   ) : (

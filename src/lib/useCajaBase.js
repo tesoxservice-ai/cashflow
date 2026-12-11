@@ -10,6 +10,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../supabaseClient'
 import { traerTodo } from './traerTodo'
 import { combinarConProyeccion } from './proyeccionPresupuesto'
+import { importeEfectivo, importeFacturado } from './importeEfectivo'
 import { useFimaDatos, construirBase, simular } from '../pages/directorio/escenarios'
 
 function hoyISO() {
@@ -39,7 +40,7 @@ export default function useCajaBase() {
           .order('fecha_pago', { ascending: true, nullsFirst: false })
           .order('created_at', { ascending: true })
           .order('id', { ascending: true })),
-        supabase.from('notas').select('movimiento_id, tipo_nota, monto'),
+        supabase.from('notas').select('*'),
         supabase.from('saldos_iniciales').select('id, cuenta_id, monto, fecha, created_at')
           .order('fecha', { ascending: false }).order('created_at', { ascending: false }),
         supabase.from('obras').select('id, codigo, nombre, activa').eq('activa', true).order('codigo'),
@@ -58,11 +59,7 @@ export default function useCajaBase() {
       const notasPorMov = {}
       ;(notasData ?? []).forEach(nt => { (notasPorMov[nt.movimiento_id] ??= []).push(nt) })
       const movimientos = (movData ?? []).map(m => {
-        const base = m.estado === 'ejecutado' ? Number(m.monto_neto ?? m.monto_bruto ?? 0) : Number(m.monto_bruto ?? 0)
-        const notas = notasPorMov[m.id] ?? []
-        const deb = notas.filter(x => x.tipo_nota === 'debito').reduce((s, x) => s + Number(x.monto), 0)
-        const cred = notas.filter(x => x.tipo_nota === 'credito').reduce((s, x) => s + Number(x.monto), 0)
-        return { ...m, montoEfectivo: m.categoria === 'factura' ? base + deb - cred : base }
+        return { ...m, montoEfectivo: importeEfectivo(m, notasPorMov[m.id] ?? []), montoFacturado: importeFacturado(m, notasPorMov[m.id] ?? []) }
       })
       const ultimoPorCuenta = {}
       ;(saldosCuenta ?? []).forEach(s => { if (!ultimoPorCuenta[s.cuenta_id]) ultimoPorCuenta[s.cuenta_id] = s })

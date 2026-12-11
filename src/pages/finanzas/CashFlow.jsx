@@ -14,6 +14,7 @@ import ModalNotas from './components/ModalNotas'
 import { combinarConProyeccion, dividirPorPorcentajes, indexarRegistrado, desgloseDeLinea, NIVELACION_DIARIA } from '../../lib/proyeccionPresupuesto'
 import { CARD, TONOS, Icono, ICONOS, ico, CardResumen as CardPremium } from '../directorio/utilsDirectorio'
 import { puedeEditarPresupuestosEnFinanzas } from '../../lib/permisos'
+import { importeEfectivo, importeFacturado } from '../../lib/importeEfectivo'
 import { desgloseDeCobro, normalizarItems, BASES_RETENCION } from '../../lib/retencionesClientes'
 
 // Una línea de gasto proyectado (obra + rubro + período) puede tener varias filas (partes): todas comparten esta clave.
@@ -445,7 +446,7 @@ export default function CashFlow() {
       // en silencio, con el saldo mal.
       const { data: notasData, error: notasErr } = await supabase
         .from('notas')
-        .select('movimiento_id, tipo_nota, monto')
+        .select('*')
       if (notasErr) setError('No se pudieron cargar las notas de débito/crédito: los saldos de las facturas pueden no ser exactos.')
       ;(notasData ?? []).forEach(n => {
         if (!notasPorMov[n.movimiento_id]) notasPorMov[n.movimiento_id] = []
@@ -454,14 +455,7 @@ export default function CashFlow() {
     }
 
     const enriquecidos = (movData ?? []).map(m => {
-      const base          = m.estado === 'ejecutado'
-        ? Number(m.monto_neto ?? m.monto_bruto ?? 0)
-        : Number(m.monto_bruto ?? 0)
-      const notas         = notasPorMov[m.id] ?? []
-      const totalDebitos  = notas.filter(n => n.tipo_nota === 'debito').reduce((s, n) => s + Number(n.monto), 0)
-      const totalCreditos = notas.filter(n => n.tipo_nota === 'credito').reduce((s, n) => s + Number(n.monto), 0)
-      const montoEfectivo = m.categoria === 'factura' ? base + totalDebitos - totalCreditos : base
-      return { ...m, montoEfectivo }
+      return { ...m, montoEfectivo: importeEfectivo(m, notasPorMov[m.id] ?? []), montoFacturado: importeFacturado(m, notasPorMov[m.id] ?? []) }
     })
 
     setMovimientos(enriquecidos)

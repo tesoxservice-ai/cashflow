@@ -21,6 +21,7 @@ const RUTA_POR_ROL = {
   operaciones: '/operaciones',
   finanzas:    '/finanzas',
   directorio:  '/directorio',
+  facturas:    '/facturas',
 }
 
 export default function ProtectedRoute({ children, rolRequerido }) {

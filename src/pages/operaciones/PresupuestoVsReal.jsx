@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
+import { conNotasAplicadas } from '../../lib/importeEfectivo'
 import { useAuth } from '../../context/AuthContext'
 
 const fmtARS = n => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 }).format(n ?? 0)
@@ -167,13 +168,15 @@ export default function PresupuestoVsRealOperaciones() {
     let qPres = supabase.from('presupuestos').select('id, rubro_id, concepto, monto, periodo').eq('obra_id', obraId)
     let qMov  = supabase.from('movimientos').select('id, rubro_id, concepto, proveedor_cliente, monto_bruto, periodo')
       .eq('obra_id', obraId).eq('categoria', 'factura').eq('tipo', 'egreso')
+      .or('estado_proyeccion.is.null,estado_proyeccion.neq.no_cumple') // una factura anulada o marcada «no se cumple» no gasta
 
     if (!modoTodos) { qPres = qPres.eq('periodo', periodo); qMov = qMov.eq('periodo', periodo) }
 
-    const [{ data: dataPres, error: errPres }, { data: dataMov, error: errMov }] = await Promise.all([qPres, qMov])
+    const [{ data: dataPres, error: errPres }, { data: dataMov, error: errMov }, { data: dataNotas }] = await Promise.all([qPres, qMov, supabase.from('notas').select('*')])
     if (errPres || errMov) { setError('No se pudo cargar el análisis. Intentá de nuevo.'); setCargando(false); return }
 
-    setPresupuestos(dataPres ?? []); setMovimientos(dataMov ?? []); setCargando(false)
+    // Lo gastado es lo facturado neto de notas de crédito y débito (si este rol no puede leer las notas, queda como antes).
+    setPresupuestos(dataPres ?? []); setMovimientos(conNotasAplicadas(dataMov ?? [], dataNotas ?? [])); setCargando(false)
   }, [obraId, periodo, modoTodos])
 
   useEffect(() => { cargarAnalisis() }, [cargarAnalisis])

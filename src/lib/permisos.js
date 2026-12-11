@@ -19,3 +19,15 @@ export const puedeImportarFacturas = user => puedeEditarPresupuestosEnFinanzas(u
 // La restricción real contra la base está en sql/snapshots_proyeccion.sql.
 export const puedeGuardarSnapshots = (user, perfil) =>
   perfil?.rol === 'directorio' || puedeEditarPresupuestosEnFinanzas(user)
+
+// Módulo «Facturas a Pagar» (docs/propuesta-facturas-a-pagar.md).
+//   · Aprobar facturas (lo que escribe en el Cash Flow): solo Santiago Verdinelli.
+//   · Cargar y editar facturas (todavía sin aprobar) y proponer cambios: el rol «facturas» (Jonatan) y Santiago.
+//   · La restricción real contra la base está en sql/facturas_etapa1.sql; esto decide qué ve cada uno en pantalla.
+export const EMAIL_FACTURAS = 'jluchetti@psdata.com.ar'
+export const ROL_FACTURAS = 'facturas'
+
+export const puedeAprobarFacturas = user => puedeEditarPresupuestosEnFinanzas(user)
+
+export const puedeCargarFacturas = (user, perfil) =>
+  perfil?.rol === ROL_FACTURAS || puedeAprobarFacturas(user)

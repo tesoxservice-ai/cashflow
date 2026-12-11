@@ -450,7 +450,8 @@ export function calcularGastosProyectados(presupuestos, movimientos, fechasEstim
     if (m.estado_proyeccion === 'no_cumple') return
     if (!m.obra_id || !m.rubro_id || !m.periodo) return
     const k = `${m.obra_id}|${m.rubro_id}|${m.periodo}`
-    gastoPorClave[k] = (gastoPorClave[k] ?? 0) + Number(m.monto_bruto)
+    // montoFacturado = bruto + ND - NC (lo arman useCajaBase / Cash Flow / Directorio). Sin notas es el bruto de siempre.
+    gastoPorClave[k] = (gastoPorClave[k] ?? 0) + Number(m.montoFacturado ?? m.monto_bruto)
   })
 
   const fechaEstimadaPorClave = {}

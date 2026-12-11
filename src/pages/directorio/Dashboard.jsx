@@ -16,6 +16,7 @@ import PanelRetenciones from '../../components/PanelRetenciones'
 import { BarraEscenarios, PanelFecha, AlertasEscenario } from './PanelEscenarios'
 import { useEscenarios, useFimaDatos, construirBase, simular, opcionesMetrica, serieMetrica, COLORES_ESCENARIO } from './escenarios'
 import { combinarConProyeccion } from '../../lib/proyeccionPresupuesto'
+import { importeEfectivo, importeFacturado } from '../../lib/importeEfectivo'
 import {
   fmtARS, fmtFecha, hoyISO, fechaFutura,
   CARD, TONOS, Icono, ICONOS, ico, CardResumen,
@@ -150,7 +151,7 @@ async function cargarDatosExportDirectorio() {
       .order('id', { ascending: true })),
     supabase.from('saldos_iniciales').select('id,cuenta_id,monto,fecha,created_at')
       .order('fecha', { ascending: false }).order('created_at', { ascending: false }),
-    supabase.from('notas').select('movimiento_id,tipo_nota,monto'),
+    supabase.from('notas').select('*'),
     supabase.from('obras').select('id,codigo,nombre').eq('activa', true).order('codigo'),
     supabase.from('rubros').select('id,nombre'),
     supabase.from('presupuestos').select('id,obra_id,rubro_id,concepto,periodo,monto').eq('periodo', periodo),
@@ -177,13 +178,10 @@ async function cargarDatosExportDirectorio() {
   })
 
   const movEnriq = (movTodos ?? []).map(m => {
-    const base  = m.estado === 'ejecutado' ? Number(m.monto_neto ?? m.monto_bruto ?? 0) : Number(m.monto_bruto ?? 0)
-    const notas = notasPorMov[m.id] ?? []
-    const deb   = notas.filter(n => n.tipo_nota === 'debito').reduce((s, n) => s + Number(n.monto), 0)
-    const cred  = notas.filter(n => n.tipo_nota === 'credito').reduce((s, n) => s + Number(n.monto), 0)
     return {
       ...m,
-      montoEfectivo: m.categoria === 'factura' ? base + deb - cred : base,
+      montoEfectivo: importeEfectivo(m, notasPorMov[m.id] ?? []),
+      montoFacturado: importeFacturado(m, notasPorMov[m.id] ?? []),
       obraCodigo: obraMap[m.obra_id]?.codigo ?? '',
     }
   })
@@ -838,7 +836,7 @@ function TabCashFlow() {
       // largo permitido, la consulta da error y las notas de débito/crédito quedaban sin aplicar
       // en silencio, con el saldo mal.
       const { data: notasData, error: notasErr } = await supabase
-        .from('notas').select('movimiento_id, tipo_nota, monto')
+        .from('notas').select('*')
       if (notasErr) setError('No se pudieron cargar las notas de débito/crédito: los saldos de las facturas pueden no ser exactos.')
       ;(notasData ?? []).forEach(n => {
         if (!notasPorMov[n.movimiento_id]) notasPorMov[n.movimiento_id] = []
@@ -847,14 +845,7 @@ function TabCashFlow() {
     }
 
     const enriquecidos = (movData ?? []).map(m => {
-      const base          = m.estado === 'ejecutado'
-        ? Number(m.monto_neto ?? m.monto_bruto ?? 0)
-        : Number(m.monto_bruto ?? 0)
-      const notas         = notasPorMov[m.id] ?? []
-      const totalDebitos  = notas.filter(n => n.tipo_nota === 'debito').reduce((s, n) => s + Number(n.monto), 0)
-      const totalCreditos = notas.filter(n => n.tipo_nota === 'credito').reduce((s, n) => s + Number(n.monto), 0)
-      const montoEfectivo = m.categoria === 'factura' ? base + totalDebitos - totalCreditos : base
-      return { ...m, montoEfectivo }
+      return { ...m, montoEfectivo: importeEfectivo(m, notasPorMov[m.id] ?? []), montoFacturado: importeFacturado(m, notasPorMov[m.id] ?? []) }
     })
 
     setMovimientos(enriquecidos)

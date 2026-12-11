@@ -5,10 +5,11 @@
 //
 // Las páginas que la usan agregan CLASE_SIDEBAR a su contenedor para dejarle lugar.
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../../context/AuthContext'
-import { puedeEditarPresupuestosEnFinanzas, puedeImportarFacturas, puedeGuardarSnapshots } from '../../../lib/permisos'
+import { puedeEditarPresupuestosEnFinanzas, puedeImportarFacturas, puedeGuardarSnapshots, puedeAprobarFacturas } from '../../../lib/permisos'
+import { contarPendientes } from '../../../lib/facturasDatos'
 
 // Espacio que deja la barra lateral: a la izquierda en escritorio y arriba en celular.
 export const CLASE_SIDEBAR = 'lg:pl-[232px] pt-14 lg:pt-0'
@@ -25,6 +26,7 @@ const ICONOS = {
   cashflow: 'M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941',
   ventas: 'M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z',
   presupuestos: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12',
+  facturasAprobar: 'M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z',
   importar: 'M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5',
   presupuesto: 'M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z',
   margen: 'M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941M3 3v18h18',
@@ -59,7 +61,7 @@ const SECCIONES = [
   { titulo: 'Control', items: [{ id: 'historial', label: 'Historial', ruta: '/finanzas/historial' }] },
 ]
 
-function Item({ item, activo, onIr }) {
+function Item({ item, activo, onIr, globito }) {
   return (
     <button onClick={() => onIr(item.ruta)}
       className={`group relative w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left border transition-all
@@ -73,17 +75,19 @@ function Item({ item, activo, onIr }) {
       <span className={`text-[13px] font-semibold tracking-tight ${activo ? 'text-teal-900' : 'text-slate-600 group-hover:text-slate-900'}`}>
         {item.label}
       </span>
+      {globito > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center">{globito}</span>}
     </button>
   )
 }
 
-function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, puedeImportar, puedeFotos }) {
+function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, puedeImportar, puedeFotos, puedeAprobar, pendientes }) {
   // "Presupuestos" (alta y edición) e "Importar facturas" los ve solo quien tiene el permiso
   const secciones = SECCIONES.map(sec => sec.titulo !== 'Gestión' ? sec : {
     ...sec,
     items: [
       ...sec.items,
       ...(puedeEditarPresupuestos ? [{ id: 'presupuestos', label: 'Presupuestos', ruta: '/finanzas/presupuestos' }] : []),
+      ...(puedeAprobar ? [{ id: 'facturasAprobar', label: 'Facturas a aprobar', ruta: '/finanzas/facturas' }] : []),
       ...(puedeImportar ? [{ id: 'importar', label: 'Importar facturas', ruta: '/finanzas/importar-facturas' }] : []),
     ],
   })
@@ -103,7 +107,7 @@ function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, pu
           <div key={sec.titulo}>
             <p className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">{sec.titulo}</p>
             <div className="space-y-0.5">
-              {sec.items.map(it => <Item key={it.id} item={it} activo={activo === it.id} onIr={onIr} />)}
+              {sec.items.map(it => <Item key={it.id} item={it} activo={activo === it.id} onIr={onIr} globito={it.id === 'facturasAprobar' ? pendientes : 0} />)}
             </div>
           </div>
         ))}
@@ -136,6 +140,9 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
   const puedeEditarPresupuestos = puedeEditarPresupuestosEnFinanzas(user)
   const puedeImportar = puedeImportarFacturas(user)
   const puedeFotos = puedeGuardarSnapshots(user, perfil)
+  const puedeAprobar = puedeAprobarFacturas(user)
+  const [pendientes, setPendientes] = useState(0)
+  useEffect(() => { if (puedeAprobar) contarPendientes().then(setPendientes).catch(() => {}) }, [puedeAprobar])
   const navigate = useNavigate()
   const [abierto, setAbierto] = useState(false)
   const ir = ruta => { setAbierto(false); navigate(ruta) }
@@ -145,7 +152,7 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
       {/* Escritorio: fija a la izquierda */}
       <aside className="hidden lg:block fixed inset-y-0 left-0 w-[232px] bg-white border-r border-slate-100
                         shadow-[8px_0_32px_rgba(15,23,42,0.04)] z-30">
-        <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} />
+        <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
       </aside>
 
       {/* Celular: barra superior + menú desplegable */}
@@ -162,7 +169,7 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
             <button onClick={() => setAbierto(false)} className="absolute top-4 right-3 w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-50 z-10">
               <Ico d={ICONOS.cerrar} />
             </button>
-            <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} />
+            <Contenido perfil={perfil} activo={activo} onIr={ir} onLogout={logout} puedeEditarPresupuestos={puedeEditarPresupuestos} puedeImportar={puedeImportar} puedeFotos={puedeFotos} puedeAprobar={puedeAprobar} pendientes={pendientes} />
           </aside>
         </div>
       )}
