@@ -2,6 +2,7 @@
 // Rediseño visual coherente con el sistema de diseño PSDATA.
 
 import { useState, useEffect, useCallback } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../context/AuthContext'
@@ -95,7 +96,7 @@ function TopNav({ perfil }) {
             </div>
             <div className="text-left hidden sm:block">
               <p className="text-slate-800 text-sm font-semibold leading-none">{perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}</p>
-              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{perfil?.rol ?? 'Operaciones'}</p>
+              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
             </div>
             <span className={`transition-transform duration-200 ${menuAbierto ? 'rotate-180' : ''}`}><IconChevronDown /></span>
           </button>
@@ -105,7 +106,7 @@ function TopNav({ perfil }) {
               <div className="absolute right-0 mt-3 w-48 bg-white rounded-xl shadow-lg border border-slate-100 py-1.5 z-20">
                 <div className="px-4 py-2.5 border-b border-slate-100">
                   <p className="text-slate-800 text-sm font-semibold truncate">{perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}</p>
-                  <p className="text-slate-400 text-xs capitalize mt-0.5">{perfil?.rol ?? 'Operaciones'}</p>
+                  <p className="text-slate-400 text-xs capitalize mt-0.5">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
                 </div>
                 <button onClick={async () => { setMenuAbierto(false); await logout() }}
                   className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">
@@ -371,7 +372,7 @@ export default function VentasProyectadas() {
                               </td>
                               <td className="px-5 py-3.5 text-center">
                                 {cubierto
-                                  ? <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100 px-2.5 py-0.5 rounded-full" title="Finanzas ya cargó ingresos de Ventas que cubren este período">Facturado</span>
+                                  ? <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100 px-2.5 py-0.5 rounded-full" title="Administración ya cargó ingresos de Ventas que cubren este período">Facturado</span>
                                   : <span className="text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-100 px-2.5 py-0.5 rounded-full">Pendiente</span>}
                               </td>
                               <td className="px-5 py-3.5">

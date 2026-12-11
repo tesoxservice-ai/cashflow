@@ -2,6 +2,7 @@
 // Rediseño visual coherente con el sistema de diseño PSDATA.
 
 import { useState, useEffect, useCallback } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../context/AuthContext'
@@ -105,7 +106,7 @@ function TopNav({ perfil }) {
               <p className="text-slate-800 text-sm font-semibold leading-none">
                 {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
               </p>
-              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{perfil?.rol ?? 'Operaciones'}</p>
+              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
             </div>
             <span className={`transition-transform duration-200 ${menuAbierto ? 'rotate-180' : ''}`}>
               <IconChevronDown />
@@ -119,7 +120,7 @@ function TopNav({ perfil }) {
                   <p className="text-slate-800 text-sm font-semibold truncate">
                     {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
                   </p>
-                  <p className="text-slate-400 text-xs capitalize mt-0.5">{perfil?.rol ?? 'Operaciones'}</p>
+                  <p className="text-slate-400 text-xs capitalize mt-0.5">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
                 </div>
                 <button onClick={async () => { setMenuAbierto(false); await logout() }}
                   className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">

@@ -34,7 +34,7 @@ export const TABLAS = {
   },
   ventas_proyectadas: {
     modulo: 'Ventas proyectadas', singular: 'venta proyectada', plural: 'ventas proyectadas', articulo: 'la',
-    campos: { rubro: { label: 'Rubro', tipo: 'rubroVenta' }, periodo: CAMPO_PERIODO, monto: CAMPO_MONTO, registrado: { label: 'Registrada por Finanzas', tipo: 'bool' } },
+    campos: { rubro: { label: 'Rubro', tipo: 'rubroVenta' }, periodo: CAMPO_PERIODO, monto: CAMPO_MONTO, registrado: { label: 'Registrada por Administración', tipo: 'bool' } },
     contexto: ['rubro', 'periodo'],
   },
   obras: {

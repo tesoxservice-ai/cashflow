@@ -18,7 +18,7 @@ export const DECISION_VISTA = {
   sin_solicitud:      { texto: 'Sin enviar',               tono: 'slate' },
   pendiente_santiago: { texto: 'En revisión de Santiago',  tono: 'amber' },
   incorporada:        { texto: 'Incorporada al Cash Flow', tono: 'emerald' },
-  devuelta:           { texto: 'Devuelta por Finanzas',    tono: 'rose' },
+  devuelta:           { texto: 'Devuelta por Administración',    tono: 'rose' },
   rechazada:          { texto: 'Rechazada',                tono: 'rose' },
   anulada:            { texto: 'Anulada',                  tono: 'slate' },
 }

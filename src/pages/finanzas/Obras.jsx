@@ -4,6 +4,7 @@
 //   - /operaciones/obras (rol 'operaciones')
 
 import { useState, useEffect, useCallback } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../context/AuthContext'
@@ -102,7 +103,7 @@ function TopNav({ perfil }) {
                 {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
               </p>
               <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">
-                {perfil?.rol ?? 'Finanzas'}
+                {etiquetaRol(perfil?.rol) ?? 'Administración'}
               </p>
             </div>
             <span className={`transition-transform duration-200 ${menuAbierto ? 'rotate-180' : ''}`}>
@@ -120,7 +121,7 @@ function TopNav({ perfil }) {
                     {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
                   </p>
                   <p className="text-slate-400 text-xs capitalize mt-0.5">
-                    {perfil?.rol ?? 'Finanzas'}
+                    {etiquetaRol(perfil?.rol) ?? 'Administración'}
                   </p>
                 </div>
                 <button
@@ -147,7 +148,7 @@ export default function Obras() {
   const { perfil } = useAuth()
 
   const esFinanzas      = perfil?.rol === 'finanzas'
-  const breadcrumbLabel = esFinanzas ? 'Panel de Finanzas' : 'Panel de Operaciones'
+  const breadcrumbLabel = esFinanzas ? 'Panel de Administración' : 'Panel de Operaciones'
   const breadcrumbRuta  = esFinanzas ? '/finanzas'         : '/operaciones'
 
   const [obras,            setObras]            = useState([])

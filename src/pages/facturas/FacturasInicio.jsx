@@ -11,7 +11,7 @@ import { contarBandeja, netoConNotas } from '../../lib/facturasUI'
 
 const TARJETAS = [
   { clave: 'paraCompletar', texto: 'Para completar',          sub: 'Faltan obras, pagos o no cierran',  icono: 'lista',      tono: 'amber',   color: 'text-amber-600' },
-  { clave: 'devueltas',     texto: 'Devueltas por Finanzas',  sub: 'Hay que corregirlas',               icono: 'bajar',      tono: 'rose',    color: 'text-rose-600' },
+  { clave: 'devueltas',     texto: 'Devueltas por Administración',  sub: 'Hay que corregirlas',               icono: 'bajar',      tono: 'rose',    color: 'text-rose-600' },
   { clave: 'esperando',     texto: 'Esperando a Santiago',    sub: 'Ya las enviaste',                   icono: 'calendario', tono: 'sky',     color: 'text-sky-600' },
   { clave: 'vencenSemana',  texto: 'Vencen esta semana',      sub: 'Próximos 7 días',                   icono: 'calendario', tono: 'violet',  color: 'text-slate-900' },
   { clave: 'vencidas',      texto: 'Vencidas',                sub: 'Pago programado ya pasado',         icono: 'billetera',  tono: 'rose',    color: 'text-rose-600' },
@@ -58,7 +58,7 @@ export default function FacturasInicio() {
   const proximoPago = id => (datos.pagosPorFactura[id] ?? []).filter(p => p.estado === 'programado').map(p => p.fecha_pago).sort()[0] ?? null
 
   return (
-    <Armazon titulo="Mis facturas" descripcion="Las facturas que cargaste, qué falta de cada una y cómo viene el circuito con Finanzas." icono="lista"
+    <Armazon titulo="Mis facturas" descripcion="Las facturas que cargaste, qué falta de cada una y cómo viene el circuito con Administración." icono="lista"
       acciones={<button onClick={() => navigate('/facturas/nueva')} className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }}>+ Nueva factura</button>}>
       <AvisoError>{error}</AvisoError>
       {!datos && !error && <CargandoPremium texto="Cargando tus facturas…" />}

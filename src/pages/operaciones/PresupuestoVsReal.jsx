@@ -3,6 +3,7 @@
 // Lógica sin cambios — solo estilos actualizados.
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { conNotasAplicadas } from '../../lib/importeEfectivo'
@@ -108,7 +109,7 @@ function TopNav({ perfil }) {
             <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ backgroundColor: '#0e7490' }}>{iniciales}</div>
             <div className="text-left hidden sm:block">
               <p className="text-slate-800 text-sm font-semibold leading-none">{perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}</p>
-              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{perfil?.rol ?? 'Operaciones'}</p>
+              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
             </div>
             <span className={`transition-transform duration-200 ${menuAbierto ? 'rotate-180' : ''}`}><IconChevronDown /></span>
           </button>
@@ -118,7 +119,7 @@ function TopNav({ perfil }) {
               <div className="absolute right-0 mt-3 w-48 bg-white rounded-xl shadow-lg border border-slate-100 py-1.5 z-20">
                 <div className="px-4 py-2.5 border-b border-slate-100">
                   <p className="text-slate-800 text-sm font-semibold truncate">{perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}</p>
-                  <p className="text-slate-400 text-xs capitalize mt-0.5">{perfil?.rol ?? 'Operaciones'}</p>
+                  <p className="text-slate-400 text-xs capitalize mt-0.5">{etiquetaRol(perfil?.rol) ?? 'Operaciones'}</p>
                 </div>
                 <button onClick={async () => { setMenuAbierto(false); await logout() }}
                   className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">

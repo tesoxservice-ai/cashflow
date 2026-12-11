@@ -7,6 +7,7 @@
 // Ruta: /finanzas/historial
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../context/AuthContext'
@@ -18,7 +19,7 @@ const FILTROS_VACIOS = { texto: '', usuario: '', rol: '', modulo: '', accion: ''
 
 const ROLES = [
   { value: 'operaciones', label: 'Operaciones' },
-  { value: 'finanzas', label: 'Finanzas' },
+  { value: 'finanzas', label: 'Administración' },
   { value: 'directorio', label: 'Directorio' },
 ]
 
@@ -214,7 +215,7 @@ export default function Historial() {
                   <label className={lbCls}>Usuario</label>
                   <select value={filtros.usuario} onChange={e => set('usuario', e.target.value)} className={selCls}>
                     <option value="">Todos</option>
-                    {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.rol ? ` · ${u.rol}` : ''}</option>)}
+                    {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.rol ? ` · ${etiquetaRol(u.rol)}` : ''}</option>)}
                   </select>
                 </div>
                 <div>
@@ -347,7 +348,7 @@ function Entrada({ grupo, onVerRegistro }) {
   const tono = TONOS[d.tono]
   const accion = ACCIONES.find(a => a.value === primera.accion)
   const varios = grupo.items.length > 1
-  const rol = ROLES.find(r => r.value === primera.usuario_rol)?.label ?? (primera.usuario_id ? primera.usuario_rol : 'Base de datos')
+  const rol = ROLES.find(r => r.value === primera.usuario_rol)?.label ?? (primera.usuario_id ? etiquetaRol(primera.usuario_rol) : 'Base de datos')
 
   // Frase: "Laura modificó el presupuesto de Obra 678"
   const objeto = varios ? `${grupo.items.length} ${d.def.plural}` : d.objeto

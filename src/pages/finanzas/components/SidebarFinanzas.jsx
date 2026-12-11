@@ -6,6 +6,7 @@
 // Las páginas que la usan agregan CLASE_SIDEBAR a su contenedor para dejarle lugar.
 
 import { useState, useEffect } from 'react'
+import { etiquetaRol } from '../../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../../context/AuthContext'
 import { puedeEditarPresupuestosEnFinanzas, puedeGuardarSnapshots, puedeAprobarFacturas } from '../../../lib/permisos'
@@ -122,7 +123,7 @@ function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, pu
             <p className="text-[12.5px] font-bold text-slate-800 truncate leading-tight">
               {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
             </p>
-            <p className="text-[10.5px] text-slate-400 capitalize leading-tight mt-0.5">{perfil?.rol ?? 'Finanzas'}</p>
+            <p className="text-[10.5px] text-slate-400 capitalize leading-tight mt-0.5">{etiquetaRol(perfil?.rol) ?? 'Administración'}</p>
           </div>
           <button onClick={onLogout} title="Cerrar sesión"
             className="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-white hover:shadow-sm transition-all">

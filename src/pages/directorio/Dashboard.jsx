@@ -7,6 +7,7 @@
 // consulta para el directorio de la empresa.
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { etiquetaRol } from '../../lib/roles'
 import { supabase } from '../../supabaseClient'
 import { traerTodo } from '../../lib/traerTodo'
 import { useAuth } from '../../context/AuthContext'
@@ -645,7 +646,7 @@ function TopNav({ perfil }) {
               <p className="text-slate-800 text-sm font-semibold leading-none">
                 {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
               </p>
-              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{perfil?.rol ?? 'Directorio'}</p>
+              <p className="text-slate-400 text-xs mt-0.5 leading-none capitalize">{etiquetaRol(perfil?.rol) ?? 'Directorio'}</p>
             </div>
             <span className={`transition-transform duration-200 ${menuAbierto ? 'rotate-180' : ''}`}>
               <IconChevronDown />
@@ -659,7 +660,7 @@ function TopNav({ perfil }) {
                   <p className="text-slate-800 text-sm font-semibold truncate">
                     {perfil ? `${perfil.nombre} ${perfil.apellido}` : 'Usuario'}
                   </p>
-                  <p className="text-slate-400 text-xs capitalize mt-0.5">{perfil?.rol ?? 'Directorio'}</p>
+                  <p className="text-slate-400 text-xs capitalize mt-0.5">{etiquetaRol(perfil?.rol) ?? 'Directorio'}</p>
                 </div>
                 <button onClick={async () => { setMenuAbierto(false); await logout() }}
                   className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">
@@ -1415,7 +1416,7 @@ function CardsFondos({ base, vista, real, simulando }) {
           <div key={id}>
             {sinSaldoInicial && (
               <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-xl px-4 py-3 mb-4">
-                Finanzas todavía no cargó el saldo inicial de {fondo.nombre} — los números de acá abajo todavía no son definitivos.
+                Administración todavía no cargó el saldo inicial de {fondo.nombre} — los números de acá abajo todavía no son definitivos.
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
