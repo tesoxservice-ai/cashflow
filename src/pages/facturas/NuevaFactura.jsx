@@ -8,7 +8,7 @@ import { Armazon, AvisoError, FORMA_TEXTO, mesDe } from './componentes'
 import { CARD, CLS_LABEL, CLS_CAMPO, CLS_BOTON_PRIMARIO, CLS_BOTON_SECUNDARIO, CargandoPremium, fmtARS } from '../directorio/utilsDirectorio'
 import { cargarMaestros, guardarFactura, obtenerFactura, proveedoresConocidos, buscarCoincidentes, presupuestoDisponible, pedirCambio } from '../../lib/facturasDatos'
 import { estadoComoPropuesta, diferencias, resumenParaGuardar, pedidoPendiente } from '../../lib/facturasCambios'
-import { validarFactura, FORMAS_PAGO, ESTADOS_JONATAN, aCentavos, deCentavos, repartirCentavos } from '../../lib/facturasNegocio'
+import { validarFactura, FORMAS_PAGO, ESTADOS_JONATAN, aCentavos, deCentavos, repartirCentavos, parsePorcentaje, porcentajeDeImporte, importesPorPorcentajes } from '../../lib/facturasNegocio'
 import { clasificarCoincidencias, PLAZOS, APROBADORES, sePuedeEditar } from '../../lib/facturasUI'
 import { parseMonto } from '../../lib/facturasTexto'
 
@@ -17,11 +17,12 @@ const vacio = () => ({
   fecha_comprometida: '', fecha_cashflow: '', estado_jonatan: 'Pendiente', observaciones: '',
 })
 let _k = 0
-const nuevaLineaObra = (extra = {}) => ({ k: ++_k, id: null, obra_id: '', rubro_id: '', periodo: '', importe: '', ...extra })
+const nuevaLineaObra = (extra = {}) => ({ k: ++_k, id: null, obra_id: '', rubro_id: '', periodo: '', importe: '', pct: '', ...extra })
 const nuevoPago = (extra = {}) => ({ k: ++_k, id: null, forma: 'transferencia', importe: '', fecha_pago: '', fecha_emision: '', numero_cheque: '', banco: '', ...extra })
 
 const num = v => { const n = parseMonto(String(v ?? '')); return Number.isFinite(n) ? n : null }
 const aTexto = n => (n == null ? '' : String(n).replace('.', ','))
+const pctTexto = p => (p == null ? '' : aTexto(+p.toFixed(4)))
 
 export default function NuevaFactura() {
   const navigate = useNavigate()
@@ -148,7 +149,20 @@ export default function NuevaFactura() {
   const repartirObras = () => {
     if (!(total > 0) || !obras.length) return
     const partes = repartirCentavos(aCentavos(total), obras.map(() => 1))
-    setObras(obras.map((l, i) => ({ ...l, importe: aTexto(deCentavos(partes[i])) })))
+    setObras(obras.map((l, i) => ({ ...l, importe: aTexto(deCentavos(partes[i])), pct: pctTexto(porcentajeDeImporte(total, deCentavos(partes[i]))) })))
+  }
+  // Jonatan escribe el % de una obra y el importe se calcula (si todos los % suman 100, los importes suman exacto el total).
+  const cambiarPct = (i, texto) => {
+    const pcts = obras.map((l, j) => parsePorcentaje(j === i ? texto : l.pct))
+    const imps = importesPorPorcentajes(total, pcts)
+    setObras(obras.map((l, j) => ({
+      ...l, pct: j === i ? texto : l.pct,
+      importe: pcts[j] === null ? (j === i ? '' : l.importe) : (imps[j] == null ? '' : aTexto(imps[j])),
+    })))
+  }
+  // O carga el importe y el % se calcula.
+  const cambiarImporte = (i, texto) => {
+    setObras(obras.map((l, j) => (j === i ? { ...l, importe: texto, pct: pctTexto(porcentajeDeImporte(total, num(texto))) } : l)))
   }
   const repartirPagos = () => {
     if (!(total > 0) || !pagos.length) return
@@ -157,7 +171,13 @@ export default function NuevaFactura() {
   }
   const irAlPaso2 = () => {
     // Un solo renglón de obra: ya viene con el importe total, así no hay que tipearlo.
-    if (obras.length === 1 && !obras[0].importe && total > 0) setObras([{ ...obras[0], importe: aTexto(total), periodo: obras[0].periodo || mesDe(d.fecha_factura) }])
+    if (obras.length === 1 && !obras[0].importe && total > 0) setObras([{ ...obras[0], importe: aTexto(total), pct: '100', periodo: obras[0].periodo || mesDe(d.fecha_factura) }])
+    else {
+      const pcts = obras.map(l => parsePorcentaje(l.pct))
+      const sumaOk = pcts.every(p => p !== null) && Math.abs(pcts.reduce((s, p) => s + p, 0) - 100) < 0.005
+      if (sumaOk) { const imps = importesPorPorcentajes(total, pcts); setObras(obras.map((l, j) => ({ ...l, importe: aTexto(imps[j]) }))) }
+      else setObras(obras.map(l => ({ ...l, pct: pctTexto(porcentajeDeImporte(total, num(l.importe))) })))
+    }
     setPaso(2)
   }
   const irAlPaso3 = () => {
@@ -327,7 +347,7 @@ export default function NuevaFactura() {
             const imp = num(l.importe) ?? 0
             return (
               <div key={l.k} className="rounded-xl border border-slate-100 bg-slate-50/50 p-4 space-y-3">
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div>
                     <label className={CLS_LABEL}>Obra</label>
                     <select className={CLS_CAMPO} value={l.obra_id} onChange={e => setL('obra_id', e.target.value)}>
@@ -345,9 +365,16 @@ export default function NuevaFactura() {
                     <input type="month" className={CLS_CAMPO} value={l.periodo} onChange={e => setL('periodo', e.target.value)} />
                   </div>
                   <div>
-                    <label className={CLS_LABEL}>Importe</label>
+                    <label className={CLS_LABEL}>% de la factura</label>
+                    <div className="flex items-center gap-1.5">
+                      <input className={CLS_CAMPO} inputMode="decimal" value={l.pct} placeholder="Ej.: 30" onChange={e => cambiarPct(i, e.target.value)} />
+                      <span className="text-slate-400 text-sm">%</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className={CLS_LABEL}>Importe <span className="normal-case font-normal">(se calcula)</span></label>
                     <div className="flex gap-2">
-                      <input className={CLS_CAMPO} inputMode="decimal" value={l.importe} onChange={e => setL('importe', e.target.value)} />
+                      <input className={CLS_CAMPO} inputMode="decimal" value={l.importe} onChange={e => cambiarImporte(i, e.target.value)} />
                       {obras.length > 1 && <button className="text-slate-400 hover:text-red-600 px-2" title="Quitar" onClick={() => setObras(obras.filter((_, j) => j !== i))}>✕</button>}
                     </div>
                   </div>
@@ -357,7 +384,7 @@ export default function NuevaFactura() {
             )
           })}
           <div className={`text-sm font-semibold ${asignado === aCentavos(total ?? 0) ? 'text-emerald-600' : 'text-amber-700'}`}>
-            Asignado {fmtARS(deCentavos(asignado))} de {fmtARS(total)}
+            Asignado {fmtARS(deCentavos(asignado))} de {fmtARS(total)}{obras.some(l => parsePorcentaje(l.pct) !== null) && <> ({aTexto(+obras.reduce((s, l) => s + (parsePorcentaje(l.pct) ?? 0), 0).toFixed(2))} %)</>}
             {asignado !== aCentavos(total ?? 0) && <> — {asignado < aCentavos(total ?? 0) ? 'falta' : 'sobra'} {fmtARS(Math.abs(deCentavos(aCentavos(total ?? 0) - asignado)))}</>}
           </div>
           <div className="flex items-center justify-between gap-3 flex-wrap pt-2">

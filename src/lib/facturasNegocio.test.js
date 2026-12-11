@@ -190,3 +190,35 @@ test('importeFacturado ignora el neto del banco (para el presupuesto) pero aplic
   assert.equal(importeFacturado(m, [{ tipo_nota: 'credito', monto: 100 }]), 900)
   assert.equal(importeFacturado(m, []), 1000)
 })
+
+// ── Reparto entre obras por porcentaje ─────────────────────────────────────────────────────────
+
+import { parsePorcentaje, importeDePorcentaje, porcentajeDeImporte, importesPorPorcentajes } from './facturasNegocio.js'
+
+test('porcentaje: se lee con coma o punto (el punto es siempre decimal) y se calcula el importe', () => {
+  assert.equal(parsePorcentaje('33,5'), 33.5)
+  assert.equal(parsePorcentaje('33.333'), 33.333)
+  assert.equal(parsePorcentaje(' 40 % '), 40)
+  assert.equal(parsePorcentaje(''), null)
+  assert.equal(parsePorcentaje('abc'), null)
+  assert.equal(importeDePorcentaje(10_000_000, 30), 3_000_000)
+  assert.equal(importeDePorcentaje(1000, 33.33), 333.3)
+  assert.equal(importeDePorcentaje(0, 30), null)
+  assert.equal(importeDePorcentaje(1000, null), null)
+})
+test('porcentaje: a partir de un importe se calcula el % (hasta 4 decimales)', () => {
+  assert.equal(porcentajeDeImporte(10_000_000, 3_000_000), 30)
+  assert.equal(porcentajeDeImporte(300, 100), 33.3333)
+  assert.equal(porcentajeDeImporte(0, 100), null)
+})
+test('porcentajes que suman 100: los importes suman exacto el total, sin centavos perdidos', () => {
+  const r = importesPorPorcentajes(100, [33.33, 33.33, 33.34])
+  assert.equal(r.reduce((s, x) => s + aCentavos(x), 0), 10000)
+  const r2 = importesPorPorcentajes(10_000_001, [1 / 3 * 100, 1 / 3 * 100, 1 / 3 * 100])
+  assert.equal(r2.reduce((s, x) => s + aCentavos(x), 0), aCentavos(10_000_001))
+  assert.deepEqual(importesPorPorcentajes(1000, [60, 40]), [600, 400])
+})
+test('porcentajes que todavía no suman 100: cada renglón calcula lo suyo y el que no tiene % queda vacío', () => {
+  assert.deepEqual(importesPorPorcentajes(1000, [60, null]), [600, null])
+  assert.deepEqual(importesPorPorcentajes(1000, [60, 30]), [600, 300])
+})

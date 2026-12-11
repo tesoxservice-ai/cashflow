@@ -92,6 +92,38 @@ export function prorratearPorPorcentaje(importeTotal, porcentajes) {
   return repartirCentavos(aCentavos(importeTotal), porcentajes).map(deCentavos)
 }
 
+// ── Reparto entre obras por porcentaje ──────────────────────────────────────────────────────────
+
+// «33,5» / «33.5» / «33,5 %» → 33.5. Null si está vacío o no es un número (acá el punto SIEMPRE es decimal).
+export function parsePorcentaje(v) {
+  const s = String(v ?? '').replace('%', '').replace(/\s/g, '').replace(',', '.')
+  if (s === '') return null
+  const n = Number(s)
+  return Number.isFinite(n) ? n : null
+}
+
+// Importe de un porcentaje sobre el total, redondeado al centavo. Null si no se puede calcular.
+export function importeDePorcentaje(total, pct) {
+  const t = Number(total), p = Number(pct)
+  if (!(t > 0) || !Number.isFinite(p) || pct === null || pct === '') return null
+  return deCentavos(Math.round((aCentavos(t) * p) / 100))
+}
+
+// Porcentaje que representa un importe sobre el total (hasta 4 decimales). Null si no se puede calcular.
+export function porcentajeDeImporte(total, importe) {
+  const t = Number(total), i = Number(importe)
+  if (!(t > 0) || importe === null || importe === '' || !Number.isFinite(i)) return null
+  return Math.round((i / t) * 1e6) / 1e4
+}
+
+// Importes de cada renglón a partir de sus porcentajes (null = renglón sin porcentaje, queda null).
+// Si TODOS tienen porcentaje y suman 100, los importes suman exacto el total (el centavo que sobra va al renglón más grande).
+export function importesPorPorcentajes(total, pcts) {
+  const todos = pcts.length > 0 && pcts.every(p => p !== null && Number.isFinite(p))
+  if (todos && Number(total) > 0 && Math.abs(pcts.reduce((s, p) => s + p, 0) - 100) < 0.005) return prorratearPorPorcentaje(total, pcts)
+  return pcts.map(p => (p === null ? null : importeDePorcentaje(total, p)))
+}
+
 // ── Validación ──────────────────────────────────────────────────────────────────────────────────
 
 // factura: { importe_total }, obras: [{ obra_id, rubro_id, periodo, importe }], pagos: [{ forma, importe, fecha_pago }]
