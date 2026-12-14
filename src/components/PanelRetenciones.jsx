@@ -3,8 +3,9 @@
 // Se usa en Finanzas (/finanzas/retenciones) y en el Directorio (pestaña "Retenciones").
 //
 // - Lo que se va a retener sale solo del Cash Flow (ventas pendientes con su retención estimada, ver retencionesClientes.js).
-// - Lo que se debe de cada impuesto lo carga Finanzas a mano (idealmente con el contador): tabla retenciones_saldos
-//   (sql/retenciones_saldos.sql), filas 'pagar:<tipo>'. El saldo acumulado de retenciones NO se muestra: no es confiable sin el contador.
+// - Lo que se debe de cada impuesto ('pagar:<tipo>') y las retenciones que ya tenemos a favor ('saldo:<tipo>') los carga Finanzas
+//   a mano (tabla retenciones_saldos, sql/retenciones_saldos.sql). El saldo a favor tiene que salir de las declaraciones juradas
+//   presentadas (ARCA / SIFERE) o del contador, NO de lo acumulado en el sistema contable: ahí figura todo lo retenido aunque ya se haya usado.
 // - Todo es estimado: lo exacto está en los recibos y en las declaraciones juradas.
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
@@ -13,8 +14,15 @@ import { useAuth } from '../context/AuthContext'
 import useCajaBase from '../lib/useCajaBase'
 import { puedeEditarPresupuestosEnFinanzas } from '../lib/permisos'
 import {
-  TIPOS, GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
+  TIPOS as TODOS_LOS_TIPOS, GRUPOS as TODOS_LOS_GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo, tipoDeRetencion,
 } from '../lib/retencionesResumen'
+
+// SUSS no se calcula en esta pantalla (ni lo a favor, ni lo que se va a retener, ni lo que se debe).
+const TIPOS = TODOS_LOS_TIPOS.filter(t => t.clave !== 'suss')
+const GRUPOS = TODOS_LOS_GRUPOS.filter(g => g.clave !== 'suss')
+const sinSuss = filas => (filas ?? []).map(m => (m._retenciones
+  ? { ...m, _retenciones: { ...m._retenciones, retenciones: m._retenciones.retenciones.filter(it => tipoDeRetencion(it) !== 'suss') } }
+  : m))
 import { fmtARS, fmtFecha, hoyISO, CARD } from '../pages/directorio/utilsDirectorio'
 
 const tablaFaltante = e => e && (e.code === '42P01' || e.code === 'PGRST205' || /retenciones_saldos/i.test(e.message ?? ''))
@@ -76,13 +84,17 @@ export default function PanelRetenciones() {
   }, [])
   useEffect(() => { cargar() }, [cargar])
 
-  // Solo se usa lo que se debe (pagar:*). Los saldos acumulados 'saldo:*' que pudieran estar en la tabla no se muestran.
+  // Lo que se debe (pagar:*) y lo que ya tenemos a favor (saldo:*) se leen por separado, cada uno con la fecha de su dato.
   const { pagar, fechaDato: fechaDeudas } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('pagar:'))), [filas])
-  const proyeccion = useMemo(() => proyectarRetenciones(combinados), [combinados])
+  const { saldos, fechaDato: fechaSaldos } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
+  const proyeccion = useMemo(() => proyectarRetenciones(sinSuss(combinados)), [combinados])
   const hastaMes = hasta === 'hoy' ? '0000-00' : hasta
-  const porTipo = useMemo(() => resumenPorTipo({}, proyeccion.meses, hastaMes), [proyeccion, hastaMes])
+  const porTipo = useMemo(() => resumenPorTipo(saldos, proyeccion.meses, hastaMes).filter(t => t.clave !== 'suss'), [saldos, proyeccion, hastaMes])
   const impuestos = useMemo(() => resumenImpuestos(porTipo, pagar), [porTipo, pagar])
 
+  const totalHoy = porTipo.reduce((s, t) => s + t.hoy, 0)
+  const totalProyectado = porTipo.reduce((s, t) => s + t.proyectado, 0)
+  const hayDatoSaldos = Object.keys(saldos).length > 0
   const totalSuma = porTipo.reduce((s, t) => s + t.seSuma, 0)
   const totalIVA = porTipo.filter(t => t.clave === 'iva').reduce((s, t) => s + t.seSuma, 0)
   const hayDeudas = impuestos.some(g => g.debes > 0)
@@ -105,9 +117,9 @@ export default function PanelRetenciones() {
   const clientes = useMemo(() => Object.entries(proyeccion.porCliente).sort((a, b) => b[1].total - a[1].total), [proyeccion])
 
   function empezarEdicion() {
-    const pag = {}
-    TIPOS.forEach(t => { pag[t.clave] = aTexto(pagar[t.clave]) })
-    setEdicion({ pagar: pag, fecha: hoyISO(), nota: '' })
+    const pag = {}, sal = {}
+    TIPOS.forEach(t => { pag[t.clave] = aTexto(pagar[t.clave]); sal[t.clave] = aTexto(saldos[t.clave]) })
+    setEdicion({ pagar: pag, saldo: sal, fecha: hoyISO(), nota: '' })
     setErrorGuardar('')
   }
   async function guardar() {
@@ -118,6 +130,13 @@ export default function PanelRetenciones() {
       const n = aNumero(texto)
       if (!Number.isFinite(n) || n < 0) { setErrorGuardar(`Revisá lo que se debe de ${t.etiqueta}: tiene que ser un número (ej.: 97.407.239,52).`); return }
       filasNuevas.push({ clave: `pagar:${t.clave}`, monto: n, fecha: edicion.fecha, nota: edicion.nota.trim() || null })
+    }
+    for (const t of TIPOS) {
+      const texto = edicion.saldo[t.clave]
+      if (String(texto).trim() === '') continue
+      const n = aNumero(texto)
+      if (!Number.isFinite(n) || n < 0) { setErrorGuardar(`Revisá lo que tenés a favor de ${t.etiqueta}: tiene que ser un número (ej.: 78.932.124,53).`); return }
+      filasNuevas.push({ clave: `saldo:${t.clave}`, monto: n, fecha: edicion.fecha, nota: edicion.nota.trim() || null })
     }
     if (!edicion.fecha) { setErrorGuardar('Poné la fecha a la que corresponden los datos.'); return }
     if (filasNuevas.length === 0) { setErrorGuardar('No cargaste ningún número.'); return }
@@ -162,12 +181,14 @@ export default function PanelRetenciones() {
         </p>
         {puedeEditar && !edicion && !faltaTabla && (
           <button onClick={empezarEdicion} className="ml-auto text-sm font-semibold text-white px-4 py-2 rounded-xl" style={{ backgroundColor: '#0e7490' }}>
-            Cargar lo que se debe de impuestos
+            Cargar retenciones a favor y deudas
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Tarjeta titulo="Retenciones a favor hoy" valor={hayDatoSaldos ? fmtARS(totalHoy) : '—'} color="text-emerald-600"
+          detalle={hayDatoSaldos ? `Al ${fmtFecha(fechaSaldos)}, según declaraciones juradas` : 'Cargá lo que tenés a favor'} />
         <Tarjeta titulo={`Se va a retener hasta ${etiquetaHasta}`} valor={fmtARS(totalSuma)} color="text-emerald-600" detalle="Con los cobros proyectados" />
         <Tarjeta titulo="De eso, adelanto de IVA" valor={fmtARS(totalIVA)} detalle="Solo NEC retiene IVA" />
         <Tarjeta titulo="Impuestos: vas a pagar" valor={hayDeudas ? fmtARS(aPagar) : '—'} color={aPagar > 0 ? 'text-rose-600' : 'text-slate-900'}
@@ -176,6 +197,20 @@ export default function PanelRetenciones() {
 
       {edicion && (
         <div className={`${CARD} p-5`}>
+          <p className="text-sm font-bold text-slate-900">Retenciones que tenemos a favor hoy</p>
+          <p className="text-xs text-slate-400 mt-0.5 mb-3">
+            Tomalo de las declaraciones juradas presentadas (lo que quedó a favor) o de lo que diga el contador. No uses lo acumulado en el sistema contable:
+            ahí figura todo lo retenido aunque ya se haya usado. Lo que dejes vacío queda como estaba.
+          </p>
+          <div className="max-w-xl mb-5">
+            {TIPOS.map(t => (
+              <label key={t.clave} className="flex items-center justify-between gap-3 py-1 text-sm text-slate-700">
+                {t.etiqueta}
+                <input className={inputCls} inputMode="decimal" value={edicion.saldo[t.clave]}
+                  onChange={e => setEdicion(x => ({ ...x, saldo: { ...x.saldo, [t.clave]: e.target.value } }))} />
+              </label>
+            ))}
+          </div>
           <p className="text-sm font-bold text-slate-900">Lo que se debe hoy de cada impuesto</p>
           <p className="text-xs text-slate-400 mt-0.5 mb-3">
             Cargalo con lo que te diga tu contador. El IIBB va por provincia: una retención de Santa Fe solo se descuenta del IIBB de Santa Fe.
@@ -211,18 +246,21 @@ export default function PanelRetenciones() {
       )}
 
       <div className={`${CARD} overflow-hidden`}>
-        <div className="px-5 pt-4 pb-2"><p className="text-sm font-bold text-slate-900">Cuánto se va a retener, por tipo</p></div>
+        <div className="px-5 pt-4 pb-2">
+          <p className="text-sm font-bold text-slate-900">Retenciones a favor, por tipo</p>
+          {hayDatoSaldos && <p className="text-xs text-slate-400 mt-0.5">Lo que tenemos hoy{fechaSaldos ? ` (al ${fmtFecha(fechaSaldos)})` : ''}, lo que se va a sumar con los cobros proyectados y cómo queda {etiquetaHasta}.</p>}
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Retención</Th><Th derecha>Hasta {etiquetaHasta}</Th></tr></thead>
+            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Retención</Th><Th derecha>A favor hoy</Th><Th derecha>Se suma</Th><Th derecha>Queda {etiquetaHasta}</Th></tr></thead>
             <tbody>
-              {porTipo.filter(t => t.seSuma !== 0).map(t => (
+              {porTipo.filter(t => t.hoy !== 0 || t.seSuma !== 0).map(t => (
                 <tr key={t.clave} className="border-b border-slate-100/80 last:border-0">
-                  <Td>{t.etiqueta}</Td><Td derecha>{fmtARS(t.seSuma)}</Td>
+                  <Td>{t.etiqueta}</Td><Td derecha>{fmtARS(t.hoy)}</Td><Td derecha>{fmtARS(t.seSuma)}</Td><Td derecha fuerte>{fmtARS(t.proyectado)}</Td>
                 </tr>
               ))}
-              {totalSuma === 0 && <tr><td colSpan={2} className="px-3.5 py-4 text-sm text-slate-400">No hay retenciones proyectadas hasta esa fecha.</td></tr>}
-              <tr className="border-t border-slate-200 bg-slate-50/50"><Td fuerte>Total</Td><Td derecha fuerte>{fmtARS(totalSuma)}</Td></tr>
+              {totalHoy === 0 && totalSuma === 0 && <tr><td colSpan={4} className="px-3.5 py-4 text-sm text-slate-400">No hay retenciones a favor cargadas ni proyectadas hasta esa fecha.</td></tr>}
+              <tr className="border-t border-slate-200 bg-slate-50/50"><Td fuerte>Total</Td><Td derecha fuerte>{fmtARS(totalHoy)}</Td><Td derecha fuerte>{fmtARS(totalSuma)}</Td><Td derecha fuerte>{fmtARS(totalProyectado)}</Td></tr>
             </tbody>
           </table>
         </div>
@@ -231,11 +269,11 @@ export default function PanelRetenciones() {
       <div className={`${CARD} overflow-hidden`}>
         <div className="px-5 pt-4 pb-2">
           <p className="text-sm font-bold text-slate-900">¿Cuánto voy a pagar de impuestos?</p>
-          <p className="text-xs text-slate-400 mt-0.5">Lo que se debe hoy de cada impuesto, menos lo que se va a retener del mismo tipo {hasta === 'hoy' ? 'hoy' : `hasta ${etiquetaHasta}`}. Solo cuenta lo que cargues como deuda; no incluye impuestos que todavía no se generaron.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Lo que se debe hoy de cada impuesto, menos las retenciones a favor del mismo tipo (las que ya tenemos más las que se van a retener {hasta === 'hoy' ? 'hoy' : `hasta ${etiquetaHasta}`}). Solo cuenta lo que cargues como deuda; no incluye impuestos que todavía no se generaron.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Impuesto</Th><Th derecha>Se debe hoy</Th><Th derecha>Retenciones que se suman</Th><Th derecha>Resultado</Th></tr></thead>
+            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Impuesto</Th><Th derecha>Se debe hoy</Th><Th derecha>Retenciones a favor</Th><Th derecha>Resultado</Th></tr></thead>
             <tbody>
               {!hayDeudas && (
                 <tr><td colSpan={4} className="px-3.5 py-4 text-sm text-slate-400">Todavía no cargaste lo que se debe de cada impuesto. Con el botón "Cargar lo que se debe de impuestos" lo ponés (idealmente con tu contador) y acá se ve cuánto pagarías.</td></tr>
@@ -293,7 +331,7 @@ export default function PanelRetenciones() {
 
       <div className="rounded-xl border border-slate-200 bg-white/60 px-4 py-3 text-xs text-slate-500 space-y-1">
         <p><b>Cómo leerlo:</b> las retenciones no son plata perdida: son un adelanto de impuestos que se descuenta de lo que se debe. La de IVA (solo NEC) es un adelanto de IVA.</p>
-        <p><b>Es un estimado.</b> Usa las alícuotas de cada cliente, que se pueden ajustar en el Cash Flow. No incluye las retenciones que ya se acumularon antes de hoy. Lo que figura en AFIP y en las declaraciones juradas puede ser distinto: confirmarlo con el contador.</p>
+        <p><b>Es un estimado.</b> Usa las alícuotas de cada cliente, que se pueden ajustar en el Cash Flow. Las retenciones a favor de hoy las carga Finanzas a mano desde las declaraciones juradas. Lo que figura en AFIP y en las declaraciones juradas puede ser distinto: confirmarlo con el contador.</p>
       </div>
     </div>
   )
