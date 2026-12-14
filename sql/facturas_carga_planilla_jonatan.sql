@@ -147,7 +147,12 @@ INSERT INTO _datos (prov, nro, rub, per, ff, imp, dias, forma, est, comp, cf, ob
 ('ACUERDO OUOCRA/OSPECON','','G','MAY',NULL,292305.00,NULL,'T','OP','12/09/27','12/09/27','',''),
 ('ACUERDO OUOCRA/OSPECON','','G','JUN',NULL,292305.00,NULL,'T','OP','12/10/27','12/10/27','',''),
 ('ACUERDO OUOCRA/OSPECON','','G','JUL',NULL,292305.00,NULL,'T','OP','12/11/27','12/11/27','',''),
-('ACUERDO OUOCRA/OSPECON','','G','AGO',NULL,292305.00,NULL,'T','OP','12/12/27','12/12/27','','');
+('ACUERDO OUOCRA/OSPECON','','G','AGO',NULL,292305.00,NULL,'T','OP','12/12/27','12/12/27','',''),
+-- Agregadas después (Santiago sacó filtros en la planilla): estado SIN OBRA y obra vacía. Se cargan como «Sin obra», sin línea de obra:
+-- quedan en «Para completar» de Jonatan y NO llegan a Santiago hasta que tengan obra y un estado que la envíe.
+('SWISS MEDICAL 12/2026 MENOS NC 1020-930066','1020-1147521','G','NOV','4/12',1061708.00,15,'T','SO','16/12','16/12','','E'),
+('FERNANDO REPETTI','10-11690','M','DIC','11/12',10669.47,30,'T','SO','13/01/27','13/01/27','','F'),
+('INGIENIERIA BOGGIO','20-108462','M','DIC','9/12',376638.77,30,'T','SO','13/01/27','13/01/2027','','F');
 
 -- ── Pasada 1: se interpreta cada fila y se compara con lo que ya existe ─────────────────────────
 
@@ -166,18 +171,19 @@ DROP TABLE IF EXISTS _carga;
 CREATE TEMP TABLE _carga AS
 WITH base AS (
   SELECT d.n,
-         btrim(regexp_replace(d.prov, '\s*\(.*\)\s*$', '')) AS proveedor,
-         substring(d.prov from '\((.*)\)') AS nota,
+         btrim(regexp_replace(regexp_replace(d.prov, '\s*\(.*\)\s*$', ''), '\s*-?\s*MENOS\s+NC\s*[0-9-]+\s*$', '', 'i')) AS proveedor,
+         coalesce(substring(d.prov from '\((.*)\)'),
+                  CASE WHEN d.prov ~* 'MENOS\s+NC' THEN 'Menos NC ' || substring(d.prov from '(?i)MENOS\s+NC\s*([0-9-]+)') END) AS nota,
          nullif(btrim(d.nro), '') AS nro,
          CASE WHEN d.est = 'OP' THEN 'OP' ELSE 'FC' END AS tipo,
          CASE d.rub WHEN 'S' THEN 'Subcontratos' WHEN 'M' THEN 'Materiales' WHEN 'V' THEN 'Vehículos' ELSE 'Otros Gastos Operativos' END AS rubro_nombre,
          d.imp AS importe, d.dias,
          CASE d.forma WHEN 'E' THEN 'echeq' ELSE 'transferencia' END AS forma,
-         CASE d.est WHEN 'A' THEN 'Aprobada' WHEN 'P' THEN 'Pendiente' WHEN 'PA' THEN 'Pre Aprobada' ELSE 'OP DIRECTA' END AS estado_jonatan,
+         CASE d.est WHEN 'A' THEN 'Aprobada' WHEN 'P' THEN 'Pendiente' WHEN 'PA' THEN 'Pre Aprobada' WHEN 'SO' THEN 'Sin obra' ELSE 'OP DIRECTA' END AS estado_jonatan,
          CASE WHEN d.prov LIKE 'ACUERDO%' THEN NULL ELSE pg_temp.fd(d.ff) END AS fecha_factura,
          pg_temp.fd(d.comp) AS comp, pg_temp.fd(d.cf) AS fecha_cashflow,
-         CASE WHEN btrim(d.obra) = '' THEN '2026' ELSE btrim(d.obra) END AS obra_codigo,
-         btrim(d.obra) = '' AS obra_asumida,
+         CASE WHEN d.est = 'SO' THEN NULL WHEN btrim(d.obra) = '' THEN '2026' ELSE btrim(d.obra) END AS obra_codigo,
+         (btrim(d.obra) = '' AND d.est <> 'SO') AS obra_asumida,
          CASE d.aprob WHEN 'F' THEN 'FURINI' WHEN 'E' THEN 'ENRIQUE' WHEN 'P' THEN 'PERALTA' ELSE NULL END AS aprobador,
          d.per
   FROM _datos d
@@ -207,7 +213,7 @@ WITH base AS (
 )
 SELECT r.*,
   CASE
-    WHEN r.obra_id IS NULL THEN 'sin_obra'
+    WHEN r.obra_id IS NULL AND r.estado_jonatan <> 'Sin obra' THEN 'sin_obra'
     WHEN r.rubro_id IS NULL THEN 'sin_rubro'
     WHEN EXISTS (SELECT 1 FROM public.facturas f
                   WHERE f.decision NOT IN ('anulada', 'rechazada') AND f.tipo = r.tipo
@@ -271,8 +277,10 @@ BEGIN
        v_jonatan)
     RETURNING id INTO v_id;
 
-    INSERT INTO public.factura_obras (factura_id, obra_id, rubro_id, periodo, porcentaje, importe)
-    VALUES (v_id, c.obra_id, c.rubro_id, c.periodo, 100, c.importe);
+    IF c.obra_id IS NOT NULL THEN   -- las «Sin obra» se cargan sin línea de obra (Jonatan la completa)
+      INSERT INTO public.factura_obras (factura_id, obra_id, rubro_id, periodo, porcentaje, importe)
+      VALUES (v_id, c.obra_id, c.rubro_id, c.periodo, 100, c.importe);
+    END IF;
 
     INSERT INTO public.factura_pagos (factura_id, forma, importe, fecha_pago)
     VALUES (v_id, c.forma, c.importe, c.fecha_cashflow);
