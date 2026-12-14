@@ -147,7 +147,7 @@ Las 663 facturas ya cargadas **no se migran** ni se modifican: quedan como «leg
 3. **Ahí te aparece a vos**, en un módulo tipo «Importador de facturas» (una lista de facturas para aceptar). Vos la mirás y la **aceptás**.
 4. **Al aceptarla, va al Cash Flow** (como movimiento proyectado, descontando del presupuesto como hoy).
 
-Los estados de Jonatan son los mismos de su hoja: `Pendiente` · `Pre Aprobada` · `Aprobada` · `OP DIRECTA` (y los viejos: `Desaprobada`, `Sin obra`, `Sin cargar`). Los tres últimos y `Pendiente` **no generan nada**.
+Los estados de Jonatan son los mismos de su hoja: `Pendiente` · `Pre Aprobada` · `Aprobada` · `OP DIRECTA` (y los viejos: `Desaprobada`, `Sin obra`, `Sin cargar`). Los tres últimos **no generan nada**. **Cambio del 14/12/2026:** `Pendiente` también genera la solicitud (apenas Jonatan guarda la factura le llega a Santiago); ver `sql/facturas_pendiente_dispara.sql`.
 
 **Reglas para que no se te repita nada (los 8 casos, confirmados por Santiago el 9/12):**
 - Una factura **te aparece una sola vez**. Si ya la aceptaste y Jonatan la pasa de Pre Aprobada a Aprobada, **no te vuelve a aparecer** (solo queda anotado).

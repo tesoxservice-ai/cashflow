@@ -11,7 +11,8 @@
 // ── Estados ─────────────────────────────────────────────────────────────────────────────────────
 
 export const ESTADOS_JONATAN = ['Pendiente', 'Pre Aprobada', 'Aprobada', 'OP DIRECTA', 'Desaprobada', 'Sin obra', 'Sin cargar']
-export const ESTADOS_QUE_DISPARAN = ['Pre Aprobada', 'Aprobada', 'OP DIRECTA']
+// Desde el 14/12/2026 «Pendiente» también dispara: apenas Jonatan carga una factura le llega a Santiago (antes la barrera era Pre Aprobada).
+export const ESTADOS_QUE_DISPARAN = ['Pendiente', 'Pre Aprobada', 'Aprobada', 'OP DIRECTA']
 
 export const DECISIONES = ['sin_solicitud', 'pendiente_santiago', 'incorporada', 'devuelta', 'rechazada', 'anulada']
 export const FORMAS_PAGO = ['transferencia', 'echeq', 'debito_automatico']
@@ -26,7 +27,7 @@ export const dispara = estado => ESTADOS_QUE_DISPARAN.includes(estado)
 //   'misma_solicitud'      ya estaba en su bandeja: es la misma, solo cambia el estado que ve
 //   'solo_registrar'       ya incorporada: no vuelve a la bandeja, solo queda en la línea de tiempo
 //   'confirmar_anulada'    estaba anulada: hay que confirmar antes de generar otra solicitud
-//   'avisar_anular'        ya incorporada y Jonatan la baja a Pendiente/Desaprobada: aviso, no se toca el Cash Flow
+//   'avisar_anular'        ya incorporada y Jonatan la baja a Desaprobada / Sin obra / Sin cargar: aviso, no se toca el Cash Flow
 //   'retirar_solicitud'    estaba en la bandeja sin resolver y Jonatan la baja: sale de la bandeja
 //   'nada'                 sin efecto
 export function accionPorCambioDeEstado({ estadoNuevo, decision, incorporada }) {

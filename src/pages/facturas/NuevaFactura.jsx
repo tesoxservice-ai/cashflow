@@ -1,6 +1,6 @@
 // pages/facturas/NuevaFactura.jsx
 // Alta y edición de una factura en 3 pasos: 1 · Comprobante, 2 · Imputación (obras), 3 · Pago.
-// No toca el Cash Flow: solo guarda la factura. Cuando Jonatan la pasa a Pre Aprobada / Aprobada le llega a Santiago.
+// No toca el Cash Flow: solo guarda la factura. Apenas Jonatan la guarda (en cualquier estado menos Desaprobada / Sin obra / Sin cargar) le llega a Santiago.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -315,7 +315,7 @@ export default function NuevaFactura() {
               <select className={CLS_CAMPO} value={d.estado_jonatan} onChange={e => set('estado_jonatan', e.target.value)}>
                 {ESTADOS_JONATAN.map(e => <option key={e} value={e}>{e}</option>)}
               </select>
-              <p className="text-xs text-slate-400 mt-1">Pre Aprobada, Aprobada u OP DIRECTA le llegan a Santiago.</p>
+              <p className="text-xs text-slate-400 mt-1">Al guardarla le llega a Santiago (salvo Desaprobada, Sin obra o Sin cargar).</p>
             </div>}
             {!modoPedido && <div className="sm:col-span-2 lg:col-span-3">
               <label className={CLS_LABEL}>Observaciones</label>
@@ -449,7 +449,7 @@ export default function NuevaFactura() {
           </div>
           <p className="text-xs text-slate-400">{modoPedido
             ? 'Enviar el pedido no toca el Cash Flow: Santiago lo revisa y, si lo acepta, se actualizan los movimientos.'
-            : 'Guardar no toca el Cash Flow. Cuando la pases a Pre Aprobada, Aprobada u OP DIRECTA, le llega a Santiago para que la acepte.'}</p>
+            : 'Guardar no toca el Cash Flow. Apenas la guardás, le llega a Santiago para que la acepte (salvo que el estado sea Desaprobada, Sin obra o Sin cargar).'}</p>
         </div>
       )}
     </Armazon>

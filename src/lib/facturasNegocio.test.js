@@ -21,9 +21,21 @@ test('caso 4: cargada directo como Aprobada u OP DIRECTA → aparece (primera ve
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Aprobada', decision: 'sin_solicitud', incorporada: false }), 'crear_solicitud')
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'OP DIRECTA', decision: 'sin_solicitud', incorporada: false }), 'crear_solicitud')
 })
-test('caso 6: incorporada y vuelve a Pendiente/Desaprobada → aviso, sin tocar el Cash Flow', () => {
-  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pendiente', decision: 'incorporada', incorporada: true }), 'avisar_anular')
+test('caso 6: incorporada y vuelve a Desaprobada / Sin obra / Sin cargar → aviso, sin tocar el Cash Flow', () => {
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Desaprobada', decision: 'incorporada', incorporada: true }), 'avisar_anular')
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Sin obra', decision: 'incorporada', incorporada: true }), 'avisar_anular')
+})
+test('caso 6b: incorporada y pasa a Pendiente → ya no es motivo de aviso, solo se registra', () => {
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pendiente', decision: 'incorporada', incorporada: true }), 'solo_registrar')
+})
+test('ya aceptada por Santiago estando en Pendiente y Jonatan la pasa a Pre Aprobada / Aprobada / OP DIRECTA → no vuelve a la bandeja', () => {
+  for (const e of ['Pre Aprobada', 'Aprobada', 'OP DIRECTA']) {
+    assert.equal(accionPorCambioDeEstado({ estadoNuevo: e, decision: 'incorporada', incorporada: true }), 'solo_registrar')
+  }
+})
+test('Pendiente cargada por primera vez → aparece en la bandeja de Santiago', () => {
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pendiente', decision: 'sin_solicitud', incorporada: false }), 'crear_solicitud')
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pendiente', decision: 'devuelta', incorporada: false }), 'crear_solicitud')
 })
 test('caso 7: devuelta o rechazada y Jonatan la vuelve a marcar → solicitud nueva', () => {
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pre Aprobada', decision: 'devuelta', incorporada: false }), 'crear_solicitud')
@@ -33,15 +45,18 @@ test('caso 8: anulada y la quieren volver a marcar → pide confirmación', () =
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Aprobada', decision: 'anulada', incorporada: false }), 'confirmar_anulada')
 })
 test('estados que no disparan no generan solicitud', () => {
-  for (const e of ['Pendiente', 'Desaprobada', 'Sin obra', 'Sin cargar']) {
+  for (const e of ['Desaprobada', 'Sin obra', 'Sin cargar']) {
     assert.equal(accionPorCambioDeEstado({ estadoNuevo: e, decision: 'sin_solicitud', incorporada: false }), 'nada')
   }
 })
 test('"incorporada" se toma del dato explícito aunque la decisión no lo diga', () => {
   assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Aprobada', decision: 'sin_solicitud', incorporada: true }), 'solo_registrar')
 })
-test('en la bandeja sin resolver y Jonatan la baja a Pendiente → sale de la bandeja', () => {
-  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Pendiente', decision: 'pendiente_santiago', incorporada: false }), 'retirar_solicitud')
+test('en la bandeja sin resolver y Jonatan la baja a Desaprobada → sale de la bandeja', () => {
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Desaprobada', decision: 'pendiente_santiago', incorporada: false }), 'retirar_solicitud')
+})
+test('en la bandeja sin resolver y pasa de Pendiente a Aprobada → es la misma solicitud', () => {
+  assert.equal(accionPorCambioDeEstado({ estadoNuevo: 'Aprobada', decision: 'pendiente_santiago', incorporada: false }), 'misma_solicitud')
 })
 
 // ── Edición de una factura ya incorporada (caso 5) ─────────────────────────────────────────────

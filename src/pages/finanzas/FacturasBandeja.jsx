@@ -1,5 +1,5 @@
 // pages/finanzas/FacturasBandeja.jsx
-// Bandeja de Santiago: las facturas que Jonatan pasó a Pre Aprobada / Aprobada / OP DIRECTA y esperan su decisión.
+// Bandeja de Santiago: las facturas que Jonatan cargó (en cualquier estado menos Desaprobada / Sin obra / Sin cargar) y esperan su decisión.
 // Solo Santiago (lib/permisos.js).
 
 import { useEffect, useMemo, useState } from 'react'
@@ -67,7 +67,7 @@ export default function FacturasBandeja() {
           <span className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center ${TONOS.teal}`}><Icono {...ICONOS.lista} className="w-6 h-6" /></span>
           <div>
             <h1 className="text-slate-900 text-2xl font-extrabold tracking-tight">Facturas a aprobar</h1>
-            <p className="text-slate-400 text-sm mt-0.5">Las facturas que Jonatan cargó y pasó a Pre Aprobada, Aprobada u OP DIRECTA. Al aceptarlas se crean en el Cash Flow.</p>
+            <p className="text-slate-400 text-sm mt-0.5">Las facturas que Jonatan cargó, desde que las guarda (Pendiente, Pre Aprobada, Aprobada u OP DIRECTA). Al aceptarlas se crean en el Cash Flow.</p>
           </div>
         </div>
 
@@ -129,7 +129,7 @@ export default function FacturasBandeja() {
 
             {filas.length === 0 ? (
               <EstadoVacioPremium titulo={filtro === 'pendiente_santiago' ? 'No hay facturas esperando tu decisión' : filtro === 'pedidos' ? 'No hay pedidos de cambio' : 'No hay facturas en este grupo'}
-                descripcion={filtro === 'pedidos' ? 'Cuando Jonatan pida un cambio o una anulación sobre una factura ya incorporada va a aparecer acá.' : 'Cuando Jonatan pase una factura a Pre Aprobada, Aprobada u OP DIRECTA va a aparecer acá.'} icono="lista" />
+                descripcion={filtro === 'pedidos' ? 'Cuando Jonatan pida un cambio o una anulación sobre una factura ya incorporada va a aparecer acá.' : 'Cuando Jonatan cargue una factura va a aparecer acá.'} icono="lista" />
             ) : (
               <div className={`${CARD} overflow-hidden`}>
                 <div className="overflow-x-auto">

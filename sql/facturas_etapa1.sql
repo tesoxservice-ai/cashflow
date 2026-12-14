@@ -243,12 +243,14 @@ END $$;
 --     de Santiago («pendiente_santiago») o se retira de ella. Una factura ya incorporada NUNCA vuelve a la bandeja.
 CREATE OR REPLACE FUNCTION public.b_factura_estado() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_dispara boolean; v_nueva text; v_accion text := 'nada';
+DECLARE v_dispara boolean; v_nueva text; v_accion text := 'nada'; v_reenvio boolean := false;
 BEGIN
   IF public.factura_en_funcion() THEN RETURN NEW; END IF;
-  IF TG_OP = 'UPDATE' AND NEW.estado_jonatan IS NOT DISTINCT FROM OLD.estado_jonatan THEN RETURN NEW; END IF;
-
-  v_dispara := NEW.estado_jonatan IN ('Pre Aprobada', 'Aprobada', 'OP DIRECTA');
+  -- (Regla vigente desde el 14/12/2026: «Pendiente» también dispara; ver sql/facturas_pendiente_dispara.sql.)
+  v_dispara := NEW.estado_jonatan IN ('Pendiente', 'Pre Aprobada', 'Aprobada', 'OP DIRECTA');
+  -- Una factura devuelta que Jonatan vuelve a guardar (aunque no cambie el estado) vuelve a la bandeja de Santiago.
+  v_reenvio := CASE WHEN TG_OP = 'UPDATE' THEN (OLD.decision = 'devuelta' AND NEW.decision = 'devuelta' AND v_dispara) ELSE false END;
+  IF TG_OP = 'UPDATE' AND NOT v_reenvio AND NEW.estado_jonatan IS NOT DISTINCT FROM OLD.estado_jonatan THEN RETURN NEW; END IF;
   v_nueva := NEW.decision;
 
   IF v_dispara THEN
@@ -271,7 +273,8 @@ BEGIN
     INSERT INTO public.factura_eventos (factura_id, tipo, detalle)
     VALUES (NEW.id, 'estado_jonatan', jsonb_build_object(
       'accion', v_accion, 'estado_nuevo', NEW.estado_jonatan,
-      'estado_anterior', CASE WHEN TG_OP = 'UPDATE' THEN OLD.estado_jonatan END));
+      'estado_anterior', CASE WHEN TG_OP = 'UPDATE' THEN OLD.estado_jonatan END,
+      'reenviada', v_reenvio));
   END IF;
   RETURN NEW;
 END $$;
