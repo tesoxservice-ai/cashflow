@@ -59,6 +59,14 @@ export async function listarAgendaCashFlow() {
   return { movimientos: m.data ?? [], facturasPorId: Object.fromEntries((f.data ?? []).map(x => [x.id, x])) }
 }
 
+// Lo mismo que ve Administración, para la agenda de Jonatan: todas las facturas del Cash Flow, con su estado ya resuelto.
+// Va por una función de la base porque Jonatan no puede leer `movimientos` (sql/facturas_agenda_cashflow_jonatan.sql).
+export async function listarAgendaCashFlowJonatan() {
+  const { data, error } = await supabase.rpc('agenda_cashflow_facturas')
+  falla(error, 'No se pudo cargar la agenda (falta correr el SQL de la agenda en Supabase)')
+  return data ?? []
+}
+
 export async function obtenerFactura(id) {
   const [f, o, p, n, e, sol] = await Promise.all([
     supabase.from('facturas').select('*').eq('id', id).maybeSingle(),
