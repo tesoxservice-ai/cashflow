@@ -16,6 +16,7 @@ import VentasProyectadasFin         from './pages/finanzas/VentasProyectadas'
 import Fima                         from './pages/finanzas/Fima'
 import Historial                    from './pages/finanzas/Historial'
 import FacturasBandeja              from './pages/finanzas/FacturasBandeja'
+import AgendaPagosFinanzas          from './pages/finanzas/AgendaPagosFinanzas'
 import FacturaRevision              from './pages/finanzas/FacturaRevision'
 import HistorialProyeccionesPagina  from './pages/finanzas/HistorialProyeccionesPagina'
 import RetencionesPagina            from './pages/finanzas/RetencionesPagina'
@@ -100,6 +101,9 @@ export default function App() {
       } />
       <Route path="/finanzas/facturas/:id" element={
         <ProtectedRoute rolRequerido="finanzas"><SoloAprobadorFacturas><FacturaRevision /></SoloAprobadorFacturas></ProtectedRoute>
+      } />
+      <Route path="/finanzas/agenda-pagos" element={
+        <ProtectedRoute rolRequerido="finanzas"><AgendaPagosFinanzas /></ProtectedRoute>
       } />
       <Route path="/finanzas/historial-proyecciones" element={
         <ProtectedRoute rolRequerido="finanzas"><SoloFotosProyeccion><HistorialProyeccionesPagina /></SoloFotosProyeccion></ProtectedRoute>

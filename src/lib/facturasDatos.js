@@ -42,6 +42,23 @@ export async function listarTodo() {
   return { facturas: f.data ?? [], obrasPorFactura, pagosPorFactura, pedidosPorFactura }
 }
 
+// Agenda de Administración: todas las facturas que están en el Cash Flow (egresos categoría «factura») y, para las que vienen
+// del módulo, el estado que les puso Jonatan.
+export async function listarAgendaCashFlow() {
+  const columnas = 'id, tipo, categoria, estado, estado_proyeccion, fecha_pago, monto_bruto, proveedor_cliente, numero_factura, forma_pago, obra_id, factura_id'
+  const traerMovs = cols => traerTodo(() => supabase.from('movimientos').select(cols)
+    .eq('categoria', 'factura').eq('tipo', 'egreso').not('fecha_pago', 'is', null).order('id'))
+  const [conEstado, f] = await Promise.all([
+    traerMovs(`${columnas}, estado_jonatan`),
+    traerTodo(() => supabase.from('facturas').select('id, estado_jonatan, decision').order('id')),
+  ])
+  // `estado_jonatan` en movimientos lo agrega sql/movimientos_estado_jonatan.sql: si todavía no se corrió, la agenda se ve igual sin ese dato.
+  const m = conEstado.error ? await traerMovs(columnas) : conEstado
+  falla(m.error, 'No se pudieron cargar los movimientos')
+  falla(f.error, 'No se pudieron cargar las facturas')
+  return { movimientos: m.data ?? [], facturasPorId: Object.fromEntries((f.data ?? []).map(x => [x.id, x])) }
+}
+
 export async function obtenerFactura(id) {
   const [f, o, p, n, e, sol] = await Promise.all([
     supabase.from('facturas').select('*').eq('id', id).maybeSingle(),

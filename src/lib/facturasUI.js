@@ -105,6 +105,31 @@ export function agruparAgenda(pagos) {
   }))
 }
 
+// ── Agenda de pagos de Administración (sobre las facturas que hay en el Cash Flow) ─────────────
+
+// movimientos: filas de `movimientos` (egresos de categoría «factura»); facturasPorId: { id: { estado_jonatan, ... } }.
+// Devuelve las filas listas para agruparAgenda(): una por movimiento con fecha de pago, sin los «no se cumple».
+//   estadoJonatan = lo que Jonatan puso en su factura (Pendiente, Pre Aprobada, Aprobada, OP DIRECTA...); null si el movimiento
+//                   no viene del módulo (carga histórica) y por lo tanto Jonatan no lo marcó.
+//   estadoPago    = 'pagado' (ya ejecutado), 'vencido' (sigue proyectado y la fecha ya pasó) o 'programado'.
+export function armarAgendaCashFlow(movimientos, facturasPorId = {}, hoy) {
+  return (movimientos ?? [])
+    .filter(m => m.tipo === 'egreso' && m.categoria === 'factura' && m.fecha_pago && m.estado_proyeccion !== 'no_cumple')
+    .map(m => ({
+      id: m.id,
+      fecha_pago: m.fecha_pago,
+      importe: m.monto_bruto,
+      proveedor: m.proveedor_cliente,
+      numero_factura: m.numero_factura,
+      forma_pago: m.forma_pago,
+      obra_id: m.obra_id,
+      factura_id: m.factura_id ?? null,
+      // Si viene del módulo, el estado de su factura (se actualiza solo); si es una carga vieja, el que se copió de la planilla de Jonatan.
+      estadoJonatan: (m.factura_id && facturasPorId[m.factura_id]?.estado_jonatan) || m.estado_jonatan || null,
+      estadoPago: m.estado === 'ejecutado' ? 'pagado' : m.fecha_pago < hoy ? 'vencido' : 'programado',
+    }))
+}
+
 // ── Neto con notas ─────────────────────────────────────────────────────────────────────────────
 
 // notas: filas de `facturas` con tipo NC / ND. Cuentan todas salvo las rechazadas, anuladas o devueltas

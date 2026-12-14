@@ -110,3 +110,25 @@ test('línea de tiempo: un guardado que toca varias obras y pagos se muestra una
   assert.match(r[2].titulo, /Pre Aprobada/)
   assert.match(r[2].nota, /Santiago/)
 })
+
+import { armarAgendaCashFlow } from './facturasUI.js'
+
+test('agenda de Administración: toma el estado que puso Jonatan y marca pagado / vencido / programado', () => {
+  const mov = (id, extra) => ({ id, tipo: 'egreso', categoria: 'factura', estado: 'proyectado', fecha_pago: '2026-12-20', monto_bruto: 100, proveedor_cliente: 'X', ...extra })
+  const facturas = { f1: { estado_jonatan: 'Pre Aprobada' }, f2: { estado_jonatan: 'Aprobada' } }
+  const r = armarAgendaCashFlow([
+    mov('a', { factura_id: 'f1' }),
+    mov('b', { factura_id: 'f2', estado: 'ejecutado', fecha_pago: '2026-12-10' }),
+    mov('c', { fecha_pago: '2026-12-01' }),                       // histórico, sin factura del módulo, ya pasó y no se pagó
+    mov('d', { estado_proyeccion: 'no_cumple' }),                  // no se cumple: afuera
+    mov('e', { fecha_pago: null }),                                // sin fecha: afuera
+    mov('f', { categoria: 'sueldo' }),                             // no es factura: afuera
+    mov('g', { tipo: 'ingreso' }),                                 // no es egreso: afuera
+  ], facturas, '2026-12-14')
+  assert.deepEqual(r.map(x => x.id), ['a', 'b', 'c'])
+  assert.deepEqual(r.map(x => x.estadoJonatan), ['Pre Aprobada', 'Aprobada', null])
+  assert.deepEqual(r.map(x => x.estadoPago), ['programado', 'pagado', 'vencido'])
+  // Un movimiento viejo (sin factura del módulo) usa el estado copiado de la planilla; si tiene factura, manda el de la factura.
+  const v = armarAgendaCashFlow([mov('h', { estado_jonatan: 'Aprobada' }), mov('i', { factura_id: 'f1', estado_jonatan: 'Aprobada' })], facturas, '2026-12-14')
+  assert.deepEqual(v.map(x => x.estadoJonatan), ['Aprobada', 'Pre Aprobada'])
+})
