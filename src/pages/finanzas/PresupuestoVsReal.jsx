@@ -7,6 +7,7 @@ import { etiquetaRol } from '../../lib/roles'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { conNotasAplicadas } from '../../lib/importeEfectivo'
+import { esPeriodoControlado, resumenControl } from '../../lib/presupuestoAlertas'
 import { useAuth } from '../../context/AuthContext'
 import SidebarFinanzas, { CLASE_SIDEBAR } from './components/SidebarFinanzas'
 import { CARD, ico, CardResumen as CardPremium, CLS_LABEL, CLS_CAMPO, EstadoVacioPremium, CargandoPremium } from '../directorio/utilsDirectorio'
@@ -52,21 +53,29 @@ function textSemaforo(pct, sinPresupuesto) {
   if (pct >= 80) return 'text-yellow-700'
   return 'text-emerald-700'
 }
-function BarraProgreso({ pct, sinPresupuesto }) {
+// `alertaPct` es el % con el que se decide el color (solo períodos controlados, ver lib/presupuestoAlertas.js):
+// si no viene usa `pct`; si es null no hay nada que marcar y queda gris. El número que se lee es siempre `pct`.
+function BarraProgreso({ pct, sinPresupuesto, alertaPct }) {
   if (sinPresupuesto) return <span className="text-slate-300 text-xs">—</span>
+  const sinAlerta = alertaPct === null
+  const pctColor = alertaPct === undefined ? pct : alertaPct
   return (
     <div className="flex items-center gap-2 min-w-[100px]">
       <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-        <div className={`h-full rounded-full transition-all duration-300 ${colorSemaforo(pct, false)}`}
+        <div className={`h-full rounded-full transition-all duration-300 ${colorSemaforo(pctColor, sinAlerta)}`}
           style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
-      <span className={`text-xs font-medium tabular-nums w-12 text-right ${textSemaforo(pct, false)}`}>{fmtPct(pct)}</span>
+      <span className={`text-xs font-medium tabular-nums w-12 text-right ${textSemaforo(pctColor, sinAlerta)}`}>{fmtPct(pct)}</span>
     </div>
   )
 }
-function PuntoSemaforo({ pct, sinPresupuesto }) {
-  return <span className={`inline-block w-2.5 h-2.5 rounded-full ${colorSemaforo(pct, sinPresupuesto)} shrink-0`} title={sinPresupuesto ? 'Sin presupuesto' : fmtPct(pct)} />
+function PuntoSemaforo({ pct, sinPresupuesto, sinAlerta }) {
+  const gris = sinPresupuesto || sinAlerta
+  return <span className={`inline-block w-2.5 h-2.5 rounded-full ${colorSemaforo(pct, gris)} shrink-0`}
+    title={sinPresupuesto ? 'Sin presupuesto' : sinAlerta ? `${fmtPct(pct)} · sin alerta (el control empieza en octubre 2026)` : fmtPct(pct)} />
 }
+// Color de la columna Diferencia: rojo solo si se pasó en períodos controlados; si es negativa pero no se controla, queda neutra.
+const colorDif = (dif, superado) => (superado ? 'text-red-700' : dif >= 0 ? 'text-emerald-700' : 'text-slate-500')
 
 // ─── Íconos ───────────────────────────────────────────────────────────────────
 const IconBell = () => (
@@ -188,21 +197,26 @@ export default function PresupuestoVsReal() {
     const rubrosInv = new Set([...Object.keys(presPorRubro), ...Object.keys(gastoPorRubro)])
     const movSinPresupuesto = []
     const grupos = []
+    // Septiembre 2026 y anteriores se ven, pero no se marcan en rojo (ver lib/presupuestoAlertas.js).
+    const controlado = esPeriodoControlado(periodo)
     rubrosInv.forEach(rubroId => {
       const subtotalPres = presPorRubro[rubroId] ?? 0
       const subtotalGast = gastoPorRubro[rubroId] ?? 0
       const subtotalDif  = subtotalPres - subtotalGast
       const subtotalPct  = subtotalPres > 0 ? (subtotalGast / subtotalPres) * 100 : 0
       const sinPresupuesto = subtotalPres === 0
-      if (sinPresupuesto && subtotalGast > 0)
+      if (controlado && sinPresupuesto && subtotalGast > 0)
         movimientos.filter(m => m.rubro_id === rubroId).forEach(m => movSinPresupuesto.push({ ...m, rubroNombre: rubroNombre(rubroId) }))
-      grupos.push({ rubroId, rubroNombre: rubroNombre(rubroId), subtotalPres, subtotalGast, subtotalDif, subtotalPct, sinPresupuesto })
+      const alertaPct = controlado && !sinPresupuesto ? subtotalPct : null
+      grupos.push({ rubroId, rubroNombre: rubroNombre(rubroId), subtotalPres, subtotalGast, subtotalDif, subtotalPct, sinPresupuesto, alertaPct, superado: alertaPct !== null && alertaPct > 100 })
     })
     grupos.sort((a, b) => a.rubroNombre.localeCompare(b.rubroNombre, 'es'))
     const totalPres = grupos.reduce((s, g) => s + g.subtotalPres, 0)
     const totalGast = grupos.reduce((s, g) => s + g.subtotalGast, 0)
-    return { grupos, totalPres, totalGast, totalDif: totalPres - totalGast, totalPct: totalPres > 0 ? (totalGast / totalPres) * 100 : 0, movSinPresupuesto }
-  }, [presupuestos, movimientos, obraId, rubros, modoTodos])
+    const totalPct = totalPres > 0 ? (totalGast / totalPres) * 100 : 0
+    const alertaPct = controlado && totalPres > 0 ? totalPct : null
+    return { grupos, totalPres, totalGast, totalDif: totalPres - totalGast, totalPct, alertaPct, superado: alertaPct !== null && alertaPct > 100, movSinPresupuesto }
+  }, [presupuestos, movimientos, obraId, rubros, modoTodos, periodo])
 
   const analisisTodos = useMemo(() => {
     if (!obraId || !modoTodos) return null
@@ -215,16 +229,24 @@ export default function PresupuestoVsReal() {
       const periodos = Object.keys(periodosMapa).sort()
       const filasPeriodo = periodos.map(per => {
         const { pres, gasto } = periodosMapa[per]
-        return { periodo: per, label: labelPeriodo(per), pres, gasto, diferencia: pres - gasto, pct: pres > 0 ? (gasto / pres) * 100 : 0, sinPresupuesto: pres === 0 }
+        const controlado = esPeriodoControlado(per) // septiembre 2026 y anteriores: se ven, pero no se marcan en rojo
+        const pct = pres > 0 ? (gasto / pres) * 100 : 0
+        const alertaPct = controlado && pres > 0 ? pct : null
+        return { periodo: per, label: labelPeriodo(per), pres, gasto, diferencia: pres - gasto, pct, sinPresupuesto: pres === 0, controlado, alertaPct, superado: alertaPct !== null && alertaPct > 100 }
       })
       const subtotalPres = filasPeriodo.reduce((s, f) => s + f.pres, 0)
       const subtotalGast = filasPeriodo.reduce((s, f) => s + f.gasto, 0)
-      return { rubroId, rubroNombre: rubroNombre(rubroId), filasPeriodo, subtotalPres, subtotalGast, subtotalDif: subtotalPres - subtotalGast, subtotalPct: subtotalPres > 0 ? (subtotalGast / subtotalPres) * 100 : 0, sinPresupuesto: subtotalPres === 0 }
+      // Los números del rubro suman todo; el rojo se decide solo con octubre 2026 en adelante.
+      const control = resumenControl(filasPeriodo)
+      return { rubroId, rubroNombre: rubroNombre(rubroId), filasPeriodo, subtotalPres, subtotalGast, subtotalDif: subtotalPres - subtotalGast, subtotalPct: subtotalPres > 0 ? (subtotalGast / subtotalPres) * 100 : 0, sinPresupuesto: subtotalPres === 0, alertaPct: control.alertaPct, superado: control.superado, ctrlPres: control.pres, ctrlGasto: control.gasto }
     })
     grupos.sort((a, b) => a.rubroNombre.localeCompare(b.rubroNombre, 'es'))
     const totalPres = grupos.reduce((s, g) => s + g.subtotalPres, 0)
     const totalGast = grupos.reduce((s, g) => s + g.subtotalGast, 0)
-    return { grupos, totalPres, totalGast, totalDif: totalPres - totalGast, totalPct: totalPres > 0 ? (totalGast / totalPres) * 100 : 0 }
+    const ctrlPres = grupos.reduce((s, g) => s + g.ctrlPres, 0)
+    const ctrlGasto = grupos.reduce((s, g) => s + g.ctrlGasto, 0)
+    const alertaPct = ctrlPres > 0 ? (ctrlGasto / ctrlPres) * 100 : null
+    return { grupos, totalPres, totalGast, totalDif: totalPres - totalGast, totalPct: totalPres > 0 ? (totalGast / totalPres) * 100 : 0, alertaPct, superado: alertaPct !== null && alertaPct > 100 }
   }, [presupuestos, movimientos, obraId, rubros, modoTodos])
 
   const obraActual = obras.find(o => o.id === obraId)
@@ -295,6 +317,11 @@ export default function PresupuestoVsReal() {
                   Hacé clic en un rubro para ver el desglose por mes
                 </span>
               )}
+              {(modoTodos || !esPeriodoControlado(periodo)) && (
+                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">
+                  Septiembre 2026 y anteriores se ven pero no se marcan en rojo: el control empieza en octubre 2026
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
@@ -303,8 +330,8 @@ export default function PresupuestoVsReal() {
               <CardPremium label="Total gastado" valor={fmtARS(analisis.totalGast)} icono={ico('bajar')} tono="rose" color="text-slate-900"
                 subLabel="Facturas reales cargadas" />
               <CardPremium label="Diferencia disponible" valor={fmtARS(analisis.totalDif)}
-                icono={ico(analisis.totalDif >= 0 ? 'subir' : 'bajar')} tono={analisis.totalDif >= 0 ? 'emerald' : 'rose'}
-                color={analisis.totalDif >= 0 ? 'text-emerald-600' : 'text-red-600'}
+                icono={ico(analisis.totalDif >= 0 ? 'subir' : 'bajar')} tono={analisis.superado ? 'rose' : analisis.totalDif >= 0 ? 'emerald' : 'teal'}
+                color={analisis.superado ? 'text-red-600' : analisis.totalDif >= 0 ? 'text-emerald-600' : 'text-slate-700'}
                 subLabel={analisis.totalPres > 0 ? `${fmtPct(analisis.totalPct)} ejecutado` : 'Sin presupuesto cargado'} />
             </div>
 
@@ -332,11 +359,11 @@ export default function PresupuestoVsReal() {
                       {modoTodos && <td />}
                       <td className="px-5 py-3.5 text-sm font-bold" style={{ color: '#0e7490' }}>Total general</td>
                       <td className="px-5 py-3.5 text-right font-bold tabular-nums" style={{ color: '#0e7490' }}>{fmtARS(analisis.totalPres)}</td>
-                      <td className={`px-5 py-3.5 text-right font-bold tabular-nums ${analisis.totalPct > 100 ? 'text-red-700' : ''}`}
-                        style={analisis.totalPct <= 100 ? { color: '#0e7490' } : {}}>{fmtARS(analisis.totalGast)}</td>
-                      <td className={`px-5 py-3.5 text-right font-bold tabular-nums ${analisis.totalDif >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{fmtARS(analisis.totalDif)}</td>
+                      <td className={`px-5 py-3.5 text-right font-bold tabular-nums ${analisis.superado ? 'text-red-700' : ''}`}
+                        style={!analisis.superado ? { color: '#0e7490' } : {}}>{fmtARS(analisis.totalGast)}</td>
+                      <td className={`px-5 py-3.5 text-right font-bold tabular-nums ${colorDif(analisis.totalDif, analisis.superado)}`}>{fmtARS(analisis.totalDif)}</td>
                       <td className="px-5 py-3.5">
-                        {analisis.totalPres > 0 ? <BarraProgreso pct={analisis.totalPct} sinPresupuesto={false} /> : <span className="text-slate-300 text-xs">—</span>}
+                        {analisis.totalPres > 0 ? <BarraProgreso pct={analisis.totalPct} sinPresupuesto={false} alertaPct={analisis.alertaPct} /> : <span className="text-slate-300 text-xs">—</span>}
                       </td>
                     </tr>
                   </tfoot>
@@ -355,25 +382,27 @@ export default function PresupuestoVsReal() {
 }
 
 function GrupoRubroPeriodo({ grupo }) {
-  const superado = grupo.subtotalPct > 100 && grupo.subtotalPres > 0
+  const superado = grupo.superado
   return (
     <tr className={`border-b border-slate-100 transition-colors ${superado ? 'bg-red-50' : 'hover:bg-slate-50/60'}`}>
       <td className="px-5 py-3.5 text-xs">
         <div className="flex items-center gap-2">
-          <PuntoSemaforo pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} />
+          <PuntoSemaforo pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} sinAlerta={grupo.alertaPct === null} />
           <span className="font-semibold text-slate-800">{grupo.rubroNombre}</span>
         </div>
       </td>
       <td className="px-5 py-3.5 text-right tabular-nums text-slate-600 text-xs">{grupo.subtotalPres > 0 ? fmtARS(grupo.subtotalPres) : <span className="text-slate-300">—</span>}</td>
       <td className={`px-5 py-3.5 text-right tabular-nums text-xs font-medium ${superado ? 'text-red-700' : 'text-slate-600'}`}>{grupo.subtotalGast > 0 ? fmtARS(grupo.subtotalGast) : <span className="text-slate-300">—</span>}</td>
-      <td className={`px-5 py-3.5 text-right tabular-nums text-xs ${grupo.sinPresupuesto ? 'text-slate-400' : grupo.subtotalDif >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{grupo.sinPresupuesto ? '—' : fmtARS(grupo.subtotalDif)}</td>
-      <td className="px-5 py-3.5"><BarraProgreso pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} /></td>
+      <td className={`px-5 py-3.5 text-right tabular-nums text-xs ${grupo.sinPresupuesto ? 'text-slate-400' : colorDif(grupo.subtotalDif, superado)}`}>{grupo.sinPresupuesto ? '—' : fmtARS(grupo.subtotalDif)}</td>
+      <td className="px-5 py-3.5"><BarraProgreso pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} alertaPct={grupo.alertaPct} /></td>
     </tr>
   )
 }
 
+// Con "Todos los períodos": la fila del rubro suma todo, pero solo se pone roja si octubre 2026 en adelante se pasó.
+// Al desplegar se ve cada mes; septiembre y anteriores aparecen sin rojo.
 function GrupoRubroTodos({ grupo, expandido, onToggle }) {
-  const superado = grupo.subtotalPct > 100 && grupo.subtotalPres > 0
+  const superado = grupo.superado
   return (
     <>
       <tr onClick={onToggle} className={`border-b border-slate-200 cursor-pointer select-none transition-colors ${superado ? 'bg-red-50 hover:bg-red-100' : 'bg-slate-50 hover:bg-slate-100'}`}>
@@ -383,28 +412,25 @@ function GrupoRubroTodos({ grupo, expandido, onToggle }) {
           </svg>
         </td>
         <td className="px-3 py-3.5 text-sm font-bold text-slate-800">
-          <div className="flex items-center gap-2"><PuntoSemaforo pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} />{grupo.rubroNombre}</div>
+          <div className="flex items-center gap-2"><PuntoSemaforo pct={grupo.alertaPct ?? grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} sinAlerta={grupo.alertaPct === null} />{grupo.rubroNombre}</div>
         </td>
         <td className="px-5 py-3.5 text-right tabular-nums text-sm font-semibold text-slate-700">{grupo.subtotalPres > 0 ? fmtARS(grupo.subtotalPres) : <span className="text-slate-400 font-normal">—</span>}</td>
         <td className={`px-5 py-3.5 text-right tabular-nums text-sm font-semibold ${superado ? 'text-red-700' : 'text-slate-700'}`}>{grupo.subtotalGast > 0 ? fmtARS(grupo.subtotalGast) : <span className="text-slate-400 font-normal">—</span>}</td>
-        <td className={`px-5 py-3.5 text-right tabular-nums text-sm font-semibold ${grupo.sinPresupuesto ? 'text-slate-400' : grupo.subtotalDif >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{grupo.sinPresupuesto ? '—' : fmtARS(grupo.subtotalDif)}</td>
-        <td className="px-5 py-3.5"><BarraProgreso pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} /></td>
+        <td className={`px-5 py-3.5 text-right tabular-nums text-sm font-semibold ${grupo.sinPresupuesto ? 'text-slate-400' : colorDif(grupo.subtotalDif, superado)}`}>{grupo.sinPresupuesto ? '—' : fmtARS(grupo.subtotalDif)}</td>
+        <td className="px-5 py-3.5"><BarraProgreso pct={grupo.subtotalPct} sinPresupuesto={grupo.sinPresupuesto} alertaPct={grupo.alertaPct} /></td>
       </tr>
-      {expandido && grupo.filasPeriodo.map(fila => {
-        const filaSuperada = fila.pct > 100 && !fila.sinPresupuesto
-        return (
-          <tr key={fila.periodo} className={`border-b border-slate-100 transition-colors ${filaSuperada ? 'bg-red-50' : 'bg-white hover:bg-slate-50/60'}`}>
-            <td className="pl-4 pr-2 py-2.5"><div className="w-4 border-l-2 border-slate-200 h-4 ml-1" /></td>
-            <td className="px-3 py-2.5 text-xs text-slate-600 pl-6">
-              <div className="flex items-center gap-2"><PuntoSemaforo pct={fila.pct} sinPresupuesto={fila.sinPresupuesto} />{fila.label}</div>
-            </td>
-            <td className="px-5 py-2.5 text-right tabular-nums text-xs text-slate-600">{fila.pres > 0 ? fmtARS(fila.pres) : <span className="text-slate-300">—</span>}</td>
-            <td className={`px-5 py-2.5 text-right tabular-nums text-xs ${filaSuperada ? 'text-red-700 font-medium' : 'text-slate-600'}`}>{fila.gasto > 0 ? fmtARS(fila.gasto) : <span className="text-slate-300">—</span>}</td>
-            <td className={`px-5 py-2.5 text-right tabular-nums text-xs ${fila.sinPresupuesto ? 'text-slate-400' : fila.diferencia >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{fila.sinPresupuesto ? '—' : fmtARS(fila.diferencia)}</td>
-            <td className="px-5 py-2.5"><BarraProgreso pct={fila.pct} sinPresupuesto={fila.sinPresupuesto} /></td>
-          </tr>
-        )
-      })}
+      {expandido && grupo.filasPeriodo.map(fila => (
+        <tr key={fila.periodo} className={`border-b border-slate-100 transition-colors ${fila.superado ? 'bg-red-50' : 'bg-white hover:bg-slate-50/60'}`}>
+          <td className="pl-4 pr-2 py-2.5"><div className="w-4 border-l-2 border-slate-200 h-4 ml-1" /></td>
+          <td className="px-3 py-2.5 text-xs text-slate-600 pl-6">
+            <div className="flex items-center gap-2"><PuntoSemaforo pct={fila.pct} sinPresupuesto={fila.sinPresupuesto} sinAlerta={!fila.controlado} />{fila.label}</div>
+          </td>
+          <td className="px-5 py-2.5 text-right tabular-nums text-xs text-slate-600">{fila.pres > 0 ? fmtARS(fila.pres) : <span className="text-slate-300">—</span>}</td>
+          <td className={`px-5 py-2.5 text-right tabular-nums text-xs ${fila.superado ? 'text-red-700 font-medium' : 'text-slate-600'}`}>{fila.gasto > 0 ? fmtARS(fila.gasto) : <span className="text-slate-300">—</span>}</td>
+          <td className={`px-5 py-2.5 text-right tabular-nums text-xs ${fila.sinPresupuesto ? 'text-slate-400' : colorDif(fila.diferencia, fila.superado)}`}>{fila.sinPresupuesto ? '—' : fmtARS(fila.diferencia)}</td>
+          <td className="px-5 py-2.5"><BarraProgreso pct={fila.pct} sinPresupuesto={fila.sinPresupuesto} alertaPct={fila.alertaPct} /></td>
+        </tr>
+      ))}
     </>
   )
 }

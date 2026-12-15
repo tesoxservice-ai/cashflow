@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
+  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, retencionesPorHorizonte, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
 } from './retencionesResumen.js'
 import { PERFILES_RETENCION } from './retencionesClientes.js'
 import { combinarConProyeccion } from './proyeccionPresupuesto.js'
@@ -111,4 +111,42 @@ test('ordenarSaldos separa saldos y deudas, toma la fecha más nueva e ignora lo
 test('proximosMeses arranca en el mes de hoy y pasa de año', () => {
   const m = proximosMeses(new Date(2026, 10, 25), 4)
   assert.deepEqual(m, ['2026-11', '2026-12', '2027-01', '2027-02'])
+})
+
+// ─── Retenciones a favor hoy, a 30, 60 y 90 días (cards del Directorio) ───
+const cobro = (fecha, retenciones) => ({ tipo: 'ingreso', fecha_pago: fecha, _retenciones: { retenciones } })
+const ret = (clave, etiqueta, monto) => ({ clave, etiqueta, monto })
+
+test('retencionesPorHorizonte: hoy es solo el saldo a favor; a 30/60/90 suma lo que retienen los cobros hasta esa fecha', () => {
+  const filas = [
+    cobro('2026-12-20', [ret('iva', 'IVA', 100), ret('ganancias', 'Ganancias', 50), ret('iibb_sf', 'IIBB Santa Fe', 20)]),   // dentro de 30 días
+    cobro('2027-01-25', [ret('iibb_caba', 'IIBB Capital', 30)]),                                                              // entre 30 y 60
+    cobro('2027-02-20', [ret('iva', 'IVA', 10)]),                                                                             // entre 60 y 90
+    cobro('2026-12-01', [ret('ganancias', 'Ganancias', 5)]),                                                                  // atrasado: cuenta desde los 30 días
+    cobro('2027-06-01', [ret('iva', 'IVA', 999)]),                                                                            // fuera de los 90 días
+    { tipo: 'egreso', fecha_pago: '2026-12-20', _retenciones: { retenciones: [ret('iva', 'IVA', 777)] } },                    // no es un cobro
+    cobro('2026-12-22', [ret('suss', 'SUSS', 40)]),                                                                           // SUSS no se calcula
+  ]
+  const saldos = { iva: 1000, ganancias: 500, iibb_sf: 200 }
+  const [h0, h30, h60, h90] = retencionesPorHorizonte(filas, saldos, '2026-12-15')
+  assert.equal(h0.dias, 0)
+  assert.equal(h0.hoy, 1700); assert.equal(h0.seSuma, 0); assert.equal(h0.total, 1700)
+  assert.equal(h30.fecha, '2027-01-14')
+  assert.equal(h30.seSuma, 175) // 100 + 50 + 20 + 5
+  assert.equal(h30.total, 1875)
+  assert.equal(h30.porGrupo.iva, 1100); assert.equal(h30.porGrupo.ganancias, 555); assert.equal(h30.porGrupo.iibb, 220)
+  assert.equal(h60.seSuma, 205) // + 30 de IIBB Capital
+  assert.equal(h60.porGrupo.iibb, 250)
+  assert.equal(h90.seSuma, 215) // + 10 de IVA
+  assert.equal(h90.total, 1915)
+  assert.ok(!h90.tipos.some(t => t.clave === 'suss'))
+})
+
+test('retencionesPorHorizonte: la suma de los tipos coincide con el total y sin saldo cargado igual proyecta lo que se retiene', () => {
+  const filas = [cobro('2026-12-30', [ret('iibb_sf', 'IIBB Santa Fe', 10), ret('iibb_pba', 'IIBB Buenos Aires', 5)])]
+  const [h0, h30] = retencionesPorHorizonte(filas, {}, '2026-12-15')
+  assert.equal(h0.total, 0)
+  assert.equal(h30.total, 15)
+  assert.equal(h30.tipos.reduce((s, t) => s + t.total, 0), h30.total)
+  assert.equal(h30.porGrupo.iibb, 15)
 })

@@ -63,6 +63,50 @@ export function proyectarRetenciones(filas) {
   return { meses, porCliente, ventas }
 }
 
+const sumarDiasISO = (iso, n) => {
+  const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const redondear2 = n => Math.round((Number(n) || 0) * 100) / 100
+
+// Retenciones a favor "hoy, a 30, 60 y 90 días" (para las cards del Directorio). Para cada horizonte:
+//   hoy     = lo que ya tenemos a favor (el saldo cargado desde las declaraciones juradas)
+//   seSuma  = lo que van a retener los cobros proyectados con fecha hasta ese día (los cobros atrasados que todavía no entraron cuentan: se van a retener igual)
+//   total   = hoy + seSuma
+// Con horizonte 0 no se suma nada: es solo lo que hay hoy. SUSS no se calcula (igual que en la pantalla de Retenciones).
+// `filas` = lo que devuelve combinarConProyeccion; `saldos` = { tipo: monto } (ordenarSaldos). Devuelve, por horizonte:
+//   { dias, fecha, tipos: [{ clave, etiqueta, grupo, hoy, seSuma, total }], porGrupo: { iva, ganancias, iibb, otras }, hoy, seSuma, total }
+export function retencionesPorHorizonte(filas, saldos, hoy, horizontes = [0, 30, 60, 90], excluir = ['suss']) {
+  const items = []
+  ;(filas ?? []).forEach(m => {
+    if (!m._retenciones || m.tipo !== 'ingreso' || !m.fecha_pago) return
+    m._retenciones.retenciones.forEach(it => {
+      const tipo = tipoDeRetencion(it)
+      if (excluir.includes(tipo)) return
+      items.push({ fecha: String(m.fecha_pago).slice(0, 10), tipo, monto: Number(it.monto) || 0 })
+    })
+  })
+  const tiposValidos = TIPOS.filter(t => !excluir.includes(t.clave))
+  return horizontes.map(dias => {
+    const limite = sumarDiasISO(hoy, dias)
+    const suma = {}
+    if (dias > 0) items.forEach(i => { if (i.fecha <= limite) suma[i.tipo] = (suma[i.tipo] ?? 0) + i.monto })
+    const tipos = tiposValidos.map(t => {
+      const h = Number(saldos?.[t.clave] ?? 0)
+      const s = redondear2(suma[t.clave] ?? 0)
+      return { clave: t.clave, etiqueta: t.etiqueta, grupo: t.grupo, hoy: h, seSuma: s, total: redondear2(h + s) }
+    })
+    const porGrupo = {}
+    tipos.forEach(t => { porGrupo[t.grupo] = redondear2((porGrupo[t.grupo] ?? 0) + t.total) })
+    return {
+      dias, fecha: limite, tipos, porGrupo,
+      hoy: redondear2(tipos.reduce((s, t) => s + t.hoy, 0)),
+      seSuma: redondear2(tipos.reduce((s, t) => s + t.seSuma, 0)),
+      total: redondear2(tipos.reduce((s, t) => s + t.total, 0)),
+    }
+  })
+}
+
 // Fin de mes de 'AAAA-MM' como 'AAAA-MM' (sirve para comparar: lo proyectado hasta ese mes inclusive).
 export const sumaHastaMes = (meses, hastaMes) => {
   const por = {}

@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext'
 import GraficoCashflow from './GraficoCashflow'
 import HistorialProyecciones from '../../components/HistorialProyecciones'
 import PanelRetenciones from '../../components/PanelRetenciones'
+import CardsRetenciones from '../../components/CardsRetenciones'
 import { BarraEscenarios, PanelFecha, AlertasEscenario } from './PanelEscenarios'
 import { useEscenarios, useFimaDatos, construirBase, simular, opcionesMetrica, serieMetrica, COLORES_ESCENARIO } from './escenarios'
 import { combinarConProyeccion } from '../../lib/proyeccionPresupuesto'
@@ -1143,6 +1144,9 @@ function TabCashFlow() {
               )
             })}
           </div>
+
+          {/* Retenciones a favor: hoy, 30, 60 y 90 días. Se tocan y despliegan el detalle por impuesto (no es un módulo aparte). */}
+          <CardsRetenciones combinados={movimientosCombinados} />
 
           {base && resultados && <CardsFondos base={base} vista={vistaEsc ?? resultados.actual} real={resultados.actual} simulando={!!vistaEsc} />}
 
