@@ -742,7 +742,9 @@ export default function CashFlow() {
       // historial si se reprograma más de una vez.
       payload.fecha_pago_original = m.fecha_pago_original ?? m.fecha_pago
       payload.fecha_pago = nuevaFechaProyeccion
-      payload.periodo = periodoDeStr(nuevaFechaProyeccion)
+      // OJO: NO se toca el período. Reprogramar mueve solo la fecha de pago (la plata); el período es a qué mes
+      // pertenece el gasto o la venta, y de él depende cuánto se descuenta del presupuesto / de la venta proyectada
+      // (obra + rubro + período). Antes se pisaba con el mes de la fecha nueva y la factura dejaba de descontar donde correspondía.
     }
 
     setGuardandoProyeccion(true)
