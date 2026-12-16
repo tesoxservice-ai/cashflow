@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import SidebarFinanzas, { CLASE_SIDEBAR } from './components/SidebarFinanzas'
 import { TONOS, Icono, ICONOS, CargandoPremium, hoyISO } from '../directorio/utilsDirectorio'
-import { listarAgendaCashFlow, cargarMaestros } from '../../lib/facturasDatos'
+import { listarAgendaCashFlow, listarAgendaCashFlowJonatan, cargarMaestros } from '../../lib/facturasDatos'
 import { armarAgendaCashFlow } from '../../lib/facturasUI'
 import { puedeAprobarFacturas } from '../../lib/permisos'
 import AgendaVista from '../facturas/AgendaVista'
@@ -21,8 +21,14 @@ export default function AgendaPagosFinanzas() {
   const [verPasados, setVerPasados] = useState(false)
   const hoy = hoyISO()
 
+  // Misma función de la base que usa Jonatan (resuelve el estado adentro): Administración no puede leer la tabla `facturas`,
+  // y leyendo `movimientos` directo las facturas del módulo salían «Sin estado de Jonatan». Si todavía no se corrió
+  // sql/facturas_agenda_cashflow_administracion.sql, se cae a la lectura de antes.
   useEffect(() => {
-    Promise.all([listarAgendaCashFlow(), cargarMaestros()])
+    const traer = listarAgendaCashFlowJonatan()
+      .then(movimientos => ({ movimientos, facturasPorId: {} }))
+      .catch(() => listarAgendaCashFlow())
+    Promise.all([traer, cargarMaestros()])
       .then(([d, m]) => { setDatos(d); setObras(m.obras) })
       .catch(e => setError(e.message))
   }, [])
