@@ -1,12 +1,13 @@
 // pages/facturas/NuevaFactura.jsx
 // Alta y edición de una factura en 3 pasos: 1 · Comprobante, 2 · Imputación (obras), 3 · Pago.
-// No toca el Cash Flow: solo guarda la factura. Apenas Jonatan la guarda (en cualquier estado menos Desaprobada / Sin obra / Sin cargar) le llega a Santiago.
+// Desde el 16/12/2026 NO hay aprobación de Santiago: apenas Jonatan la guarda (en cualquier estado menos Desaprobada / Sin obra / Sin cargar) entra sola al Cash Flow
+// (incorporarAutomatico). Si no se puede (duplicada probable, importes que no cierran...), queda esperando a Santiago como antes y la pantalla avisa por qué.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Armazon, AvisoError, FORMA_TEXTO, mesDe } from './componentes'
 import { CARD, CLS_LABEL, CLS_CAMPO, CLS_BOTON_PRIMARIO, CLS_BOTON_SECUNDARIO, CargandoPremium, fmtARS } from '../directorio/utilsDirectorio'
-import { cargarMaestros, guardarFactura, obtenerFactura, proveedoresConocidos, buscarCoincidentes, presupuestoDisponible, pedirCambio } from '../../lib/facturasDatos'
+import { cargarMaestros, guardarFactura, obtenerFactura, proveedoresConocidos, buscarCoincidentes, presupuestoDisponible, pedirCambio, incorporarAutomatico, aplicarCambioAutomatico } from '../../lib/facturasDatos'
 import { estadoComoPropuesta, diferencias, resumenParaGuardar, pedidoPendiente } from '../../lib/facturasCambios'
 import { validarFactura, FORMAS_PAGO, ESTADOS_JONATAN, aCentavos, deCentavos, repartirCentavos, parsePorcentaje, porcentajeDeImporte, importesPorPorcentajes } from '../../lib/facturasNegocio'
 import { clasificarCoincidencias, PLAZOS, APROBADORES, sePuedeEditar } from '../../lib/facturasUI'
@@ -42,7 +43,7 @@ export default function NuevaFactura() {
   const [confirmoDistinta, setConfirmoDistinta] = useState(false)
   const [presupuestos, setPresupuestos] = useState({})
   const [bloqueada, setBloqueada] = useState(false)
-  // Factura que ya está en el Cash Flow: no se edita directo, se PIDE el cambio y lo acepta Santiago.
+  // Factura que ya está en el Cash Flow: no se edita directo, se envía el cambio y se aplica solo (si no se puede, queda como pedido para Santiago).
   const [modoPedido, setModoPedido] = useState(false)
   const [original, setOriginal] = useState(null)        // cómo está hoy (para saber qué cambió)
   const [hayPedidoPrevio, setHayPedidoPrevio] = useState(false)
@@ -205,8 +206,9 @@ export default function NuevaFactura() {
         }
         const dif = diferencias(original, propuesta)
         if (!dif.hay) { setError('No cambiaste nada respecto de lo que está hoy en el Cash Flow.'); setGuardando(false); return }
-        await pedirCambio(id, propuesta, resumenParaGuardar(dif))
-        navigate(`/facturas/${id}`)
+        const solicitudId = await pedirCambio(id, propuesta, resumenParaGuardar(dif))
+        const res = await aplicarCambioAutomatico(solicitudId, propuesta)
+        navigate(`/facturas/${id}`, { state: { aviso: res.aplicado ? 'Listo: el cambio ya está aplicado en el Cash Flow.' : `El cambio no se pudo aplicar solo y quedó como pedido para Santiago: ${res.motivo}` } })
         return
       }
       const factura = {
@@ -217,7 +219,9 @@ export default function NuevaFactura() {
       }
       const lineas = obrasNum.map(o => ({ ...o, porcentaje: Math.round((o.importe / total) * 1e8) / 1e6 }))
       const nuevoId = await guardarFactura(factura, lineas, pagosNum)
-      navigate(`/facturas/${nuevoId}`)
+      const res = await incorporarAutomatico(nuevoId)
+      const aviso = res.aplicado ? 'Listo: la factura ya está en el Cash Flow.' : res.motivo ? `Se guardó, pero no entró sola al Cash Flow y quedó esperando a Santiago: ${res.motivo}` : null
+      navigate(`/facturas/${nuevoId}`, { state: { aviso } })
     } catch (e) { setError(e.message); setGuardando(false) }
   }
 
@@ -234,11 +238,11 @@ export default function NuevaFactura() {
   const PASOS = ['Comprobante', 'Imputación', 'Pago']
   return (
     <Armazon titulo={modoPedido ? 'Pedir un cambio' : editando ? 'Editar factura' : 'Nueva factura'}
-      descripcion={modoPedido ? 'Esta factura ya está en el Cash Flow: lo que cambies lo tiene que aceptar Santiago.' : 'Tres pasos: los datos de la factura, a qué obras va y cómo se paga.'} icono="subir">
+      descripcion={modoPedido ? 'Esta factura ya está en el Cash Flow: lo que cambies se aplica solo en los movimientos.' : 'Tres pasos: los datos de la factura, a qué obras va y cómo se paga.'} icono="subir">
       {modoPedido && (
         <div className="bg-sky-50 border border-sky-100 text-sky-900 text-sm rounded-xl px-4 py-3">
           {hayPedidoPrevio ? 'Ya tenías un pedido de cambio pendiente: lo estás editando. Al enviarlo reemplaza al anterior.' : 'Cambiá lo que haga falta y al final enviá el pedido.'}
-          {' '}Mientras Santiago no lo acepte, la factura y el Cash Flow siguen como están. El estado y las observaciones se cambian aparte, desde la factura.
+          {' '}Al enviarlo se actualizan solos los movimientos del Cash Flow (si algún pago ya se hizo, no se puede y queda como pedido para Santiago). El estado y las observaciones se cambian aparte, desde la factura.
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap">
@@ -315,7 +319,7 @@ export default function NuevaFactura() {
               <select className={CLS_CAMPO} value={d.estado_jonatan} onChange={e => set('estado_jonatan', e.target.value)}>
                 {ESTADOS_JONATAN.map(e => <option key={e} value={e}>{e}</option>)}
               </select>
-              <p className="text-xs text-slate-400 mt-1">Al guardarla le llega a Santiago (salvo Desaprobada, Sin obra o Sin cargar).</p>
+              <p className="text-xs text-slate-400 mt-1">Al guardarla entra sola al Cash Flow (salvo Desaprobada, Sin obra o Sin cargar).</p>
             </div>}
             {!modoPedido && <div className="sm:col-span-2 lg:col-span-3">
               <label className={CLS_LABEL}>Observaciones</label>
@@ -444,12 +448,12 @@ export default function NuevaFactura() {
           <div className="flex items-center justify-between gap-3 flex-wrap pt-2">
             <button className={CLS_BOTON_SECUNDARIO} onClick={() => setPaso(2)}>← Atrás</button>
             <button disabled={guardando || erroresValidacion.length > 0} onClick={guardar} className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }}>
-              {guardando ? 'Enviando…' : modoPedido ? 'Enviar pedido a Santiago' : editando ? 'Guardar cambios' : 'Guardar factura'}
+              {guardando ? 'Enviando…' : modoPedido ? 'Enviar el cambio' : editando ? 'Guardar cambios' : 'Guardar factura'}
             </button>
           </div>
           <p className="text-xs text-slate-400">{modoPedido
-            ? 'Enviar el pedido no toca el Cash Flow: Santiago lo revisa y, si lo acepta, se actualizan los movimientos.'
-            : 'Guardar no toca el Cash Flow. Apenas la guardás, le llega a Santiago para que la acepte (salvo que el estado sea Desaprobada, Sin obra o Sin cargar).'}</p>
+            ? 'Al enviarlo se actualizan los movimientos del Cash Flow.'
+            : 'Apenas la guardás entra al Cash Flow como proyectada (salvo que el estado sea Desaprobada, Sin obra o Sin cargar).'}</p>
         </div>
       )}
     </Armazon>

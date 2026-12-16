@@ -2,17 +2,17 @@
 // Una factura: datos, reparto entre obras, pagos, notas de crédito/débito (con el neto), estado y línea de tiempo.
 
 import { useEffect, useState, useCallback } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { Armazon, ChipDecision, Chip, AvisoError, FORMA_TEXTO, fmtMes, ListaCambios } from './componentes'
 import { CARD, CLS_LABEL, CLS_CAMPO, CLS_BOTON_PRIMARIO, CLS_BOTON_SECUNDARIO, CargandoPremium, fmtARS, fmtFecha } from '../directorio/utilsDirectorio'
-import { obtenerFactura, cambiarEstadoJonatan, agregarNota, cargarMaestros, actualizarObservaciones, pedirAnulacion, retirarPedido } from '../../lib/facturasDatos'
+import { obtenerFactura, cambiarEstadoJonatan, agregarNota, cargarMaestros, actualizarObservaciones, pedirAnulacion, retirarPedido, incorporarAutomatico, aplicarAnulacionAutomatica } from '../../lib/facturasDatos'
 import { pedidoPendiente } from '../../lib/facturasCambios'
 import { accionPorCambioDeEstado, ESTADOS_JONATAN } from '../../lib/facturasNegocio'
 import { netoConNotas, sePuedeEditar, armarLineaDeTiempo } from '../../lib/facturasUI'
 import { parseMonto } from '../../lib/facturasTexto'
 
 const AVISO_ESTADO = {
-  crear_solicitud: 'Al cambiarlo, la factura le llega a Santiago para que la acepte.',
+  crear_solicitud: 'Al cambiarlo, la factura entra sola al Cash Flow (si no se puede, queda esperando a Santiago).',
   misma_solicitud: 'Ya está esperando a Santiago: es la misma solicitud, no se crea otra.',
   solo_registrar: 'Ya está en el Cash Flow: el cambio de estado solo queda anotado, no vuelve a la bandeja de Santiago.',
   confirmar_anulada: 'Esta factura estaba anulada. Hablalo con Santiago antes de volver a enviarla.',
@@ -28,6 +28,8 @@ const Dato = ({ label, children }) => (
 export default function DetalleFactura() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { state } = useLocation()
+  const [aviso, setAviso] = useState(state?.aviso ?? '')   // resultado de lo que se aplicó solo al guardar
   const [r, setR] = useState(null)
   const [maestros, setMaestros] = useState({ obras: [], rubros: [] })
   const [error, setError] = useState('')
@@ -67,11 +69,17 @@ export default function DetalleFactura() {
     setTrabajando(true); setError('')
     try { await fn(); await cargar() } catch (e) { setError(e.message) } finally { setTrabajando(false) }
   }
-  const aplicarEstado = () => accionar(() => cambiarEstadoJonatan(f.id, estadoElegido))
+  const aplicarEstado = () => accionar(async () => {
+    await cambiarEstadoJonatan(f.id, estadoElegido)
+    const res = await incorporarAutomatico(f.id)
+    setAviso(res.aplicado ? 'Listo: la factura ya está en el Cash Flow.' : res.motivo ? `No entró sola al Cash Flow y quedó esperando a Santiago: ${res.motivo}` : '')
+  })
   const importeNota = parseMonto(nota.importe)
   const guardarNota = () => accionar(async () => {
-    await agregarNota(f, { tipo: nota.tipo, numero: nota.numero.trim(), importe: importeNota, fecha: nota.fecha })
+    const notaId = await agregarNota(f, { tipo: nota.tipo, numero: nota.numero.trim(), importe: importeNota, fecha: nota.fecha })
     setNota({ tipo: 'NC', numero: '', importe: '', fecha: '' })
+    const res = f.incorporada ? await incorporarAutomatico(notaId) : { aplicado: false, motivo: null }
+    setAviso(res.aplicado ? 'Listo: la nota ya está aplicada en el Cash Flow.' : res.motivo ? `La nota quedó esperando a Santiago: ${res.motivo}` : 'La nota se guardó: se va a aplicar cuando la factura entre al Cash Flow.')
   })
 
   return (
@@ -82,6 +90,7 @@ export default function DetalleFactura() {
         {enElCashFlow && <button className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }} onClick={() => navigate(`/facturas/${f.id}/editar`)}>{pedidoCambio ? 'Editar mi pedido' : 'Pedir un cambio'}</button>}
       </div>}>
       <AvisoError>{error}</AvisoError>
+      {aviso && <div className={`text-sm rounded-xl px-4 py-3 border ${aviso.startsWith('Listo') ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-amber-50 border-amber-100 text-amber-800'}`}>{aviso}</div>}
 
       <div className="flex items-center gap-2 flex-wrap">
         <Chip>{f.estado_jonatan}</Chip><ChipDecision decision={f.decision} />
@@ -90,7 +99,7 @@ export default function DetalleFactura() {
 
       {enElCashFlow && <div className="bg-emerald-50 border border-emerald-100 text-emerald-800 text-sm rounded-xl px-4 py-3">
         Esta factura ya está en el Cash Flow. Los datos de plata (importe, fechas, obras, pagos) no se cambian directo:
-        con «Pedir un cambio» le llega el pedido a Santiago y, cuando lo acepta, se actualizan solos los movimientos.</div>}
+        con «Pedir un cambio» se actualizan solos los movimientos del Cash Flow.</div>}
 
       {pedidoCambio && (
         <div className={`${CARD} p-5 sm:p-6 space-y-3 border-sky-200`}>
@@ -191,7 +200,7 @@ export default function DetalleFactura() {
           <div><label className={CLS_LABEL}>Fecha (opcional)</label><input type="date" className={CLS_CAMPO} value={nota.fecha} onChange={e => setNota({ ...nota, fecha: e.target.value })} /></div>
           <button className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }} disabled={trabajando || !nota.numero.trim() || !(importeNota > 0)} onClick={guardarNota}>Agregar nota</button>
         </div>
-        <p className="text-xs text-slate-400">La nota le llega a Santiago para que la acepte (la factura tiene que estar ya aceptada). Mientras tanto se muestra en el neto como pendiente. Si la nota llega después de que la factura se pagó, queda como crédito a favor con el proveedor.</p>
+        <p className="text-xs text-slate-400">La nota se aplica sola al Cash Flow (la factura tiene que estar ya en el Cash Flow); si la factura está repartida entre obras, se reparte proporcional. Si la nota llega después de que la factura se pagó, queda como crédito a favor con el proveedor.</p>
       </div>
 
       {/* Estado */}
@@ -210,8 +219,8 @@ export default function DetalleFactura() {
           <h2 className="text-slate-900 font-bold text-sm">Anular la factura</h2>
           {!anulando ? (
             <>
-              <p className="text-sm text-slate-600">Si la factura no corresponde (duplicada, cargada por error), podés pedirle a Santiago que la anule: sale del Cash Flow y del presupuesto.</p>
-              <button className={CLS_BOTON_SECUNDARIO} onClick={() => setAnulando(true)}>Pedir la anulación</button>
+              <p className="text-sm text-slate-600">Si la factura no corresponde (duplicada, cargada por error), podés anularla: sale del Cash Flow y del presupuesto.</p>
+              <button className={CLS_BOTON_SECUNDARIO} onClick={() => setAnulando(true)}>Anular la factura</button>
             </>
           ) : (
             <div className="space-y-3">
@@ -219,7 +228,7 @@ export default function DetalleFactura() {
               <input className={CLS_CAMPO} value={motivoAnulacion} onChange={e => setMotivoAnulacion(e.target.value)} placeholder="Ej.: factura duplicada" />
               <div className="flex gap-3">
                 <button className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }} disabled={trabajando || !motivoAnulacion.trim()}
-                  onClick={() => accionar(async () => { await pedirAnulacion(f.id, motivoAnulacion.trim()); setAnulando(false); setMotivoAnulacion('') })}>Enviar el pedido</button>
+                  onClick={() => accionar(async () => { const sol = await pedirAnulacion(f.id, motivoAnulacion.trim()); setAnulando(false); setMotivoAnulacion(''); const res = await aplicarAnulacionAutomatica(sol); setAviso(res.aplicado ? 'Listo: la factura quedó anulada y salió del Cash Flow.' : `No se pudo anular sola y quedó como pedido para Santiago: ${res.motivo}`) })}>Anular la factura</button>
                 <button className={CLS_BOTON_SECUNDARIO} disabled={trabajando} onClick={() => { setAnulando(false); setMotivoAnulacion('') }}>Cancelar</button>
               </div>
             </div>

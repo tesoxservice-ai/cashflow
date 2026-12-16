@@ -6,6 +6,9 @@
 import { supabase } from '../supabaseClient'
 import { traerTodo } from './traerTodo'
 import { conNotasAplicadas } from './importeEfectivo'
+import { generarMovimientos } from './facturasNegocio'
+import { clasificarCoincidencias } from './facturasUI'
+import { movimientosDePropuesta, paraLaBase } from './facturasCambios'
 
 const falla = (error, mensaje) => { if (error) throw new Error(`${mensaje} (${error.message})`) }
 
@@ -100,14 +103,15 @@ export async function actualizarObservaciones(id, observaciones) {
   falla(error, 'No se pudieron guardar las observaciones')
 }
 
-// «Agregar nota» (NC o ND) sobre una factura: se carga como una fila más, atada a la original.
-// Queda en «Aprobada» para que le llegue a Santiago como solicitud, igual que cualquier otra novedad.
+// «Agregar nota» (NC o ND) sobre una factura: se carga como una fila más, atada a la original. Devuelve el id de la nota.
+// Queda en «Aprobada»; después la pantalla la aplica sola con incorporarAutomatico() (si no se puede, queda esperando a Santiago).
 export async function agregarNota(factura, { tipo, numero, importe, fecha }) {
-  const { error } = await supabase.from('facturas').insert({
+  const { data, error } = await supabase.from('facturas').insert({
     tipo, proveedor: factura.proveedor, numero_factura: numero, importe_total: importe, fecha_factura: fecha || null,
     factura_original_id: factura.id, estado_jonatan: 'Aprobada', rubro_id: factura.rubro_id, periodo: factura.periodo,
-  })
+  }).select('id').single()
   falla(error, 'No se pudo agregar la nota')
+  return data.id
 }
 
 export async function proveedoresConocidos() {
@@ -226,6 +230,48 @@ export async function anularFactura(facturaId, motivo) {
   const { data, error } = await supabase.rpc('anular_factura', { p_factura_id: facturaId, p_motivo: motivo })
   falla(error, 'No se pudo anular la factura')
   return data
+}
+
+// ── Sin aprobación de Santiago (16/12/2026) ─────────────────────────────────────────────────────
+// Lo que carga Jonatan impacta directo en el Cash Flow: estas funciones hacen, apenas él guarda, lo mismo que antes hacía Santiago al aceptar.
+// Son las MISMAS funciones de la base de siempre (con todos sus controles); sql/facturas_sin_aprobacion.sql solo abre quién las puede llamar.
+// Ninguna tira error: devuelven { aplicado, motivo }. Si no se pudo (duplicada probable, importes que no cierran, un pago ya hecho...), todo
+// queda como antes (esperando en la bandeja de Santiago) y `motivo` dice por qué, para mostrárselo a Jonatan.
+
+// Factura o nota que quedó esperando a Santiago → entra al Cash Flow.
+export async function incorporarAutomatico(facturaId) {
+  try {
+    const r = await obtenerFactura(facturaId)
+    const f = r.factura
+    if (!f || f.incorporada || f.decision !== 'pendiente_santiago') return { aplicado: false, motivo: null }
+    if (['NC', 'ND'].includes(f.tipo)) {
+      await aprobarNota(f.id, null)      // sin elegir movimiento: si la factura tiene varios, se reparte proporcional
+      return { aplicado: true, motivo: null }
+    }
+    // Una duplicada probable (mismo número con otro proveedor escrito, o mismo proveedor e importe) la mira Santiago.
+    const coin = clasificarCoincidencias(await buscarCoincidentes(f.numero_factura, f.importe_total, f.id),
+      { proveedor: f.proveedor, numero: f.numero_factura, monto: Number(f.importe_total) })
+    if (coin.exactas.length || coin.probables.length) {
+      return { aplicado: false, motivo: 'Se parece a otra factura ya cargada (mismo número o mismo proveedor e importe): la tiene que mirar Santiago por si está repetida.' }
+    }
+    const movs = generarMovimientos(f, r.obras, r.pagos, { cuentaId: 'x', userId: 'x' })
+    await aprobarFactura(f.id, null, movs)   // sin cuenta: la base usa Galicia
+    return { aplicado: true, motivo: null }
+  } catch (e) { return { aplicado: false, motivo: e.message } }
+}
+
+// Cambio pedido sobre una factura ya incorporada (pedirCambio ya devolvió el id del pedido).
+export async function aplicarCambioAutomatico(solicitudId, propuesta) {
+  try {
+    await aceptarCambio(solicitudId, paraLaBase(movimientosDePropuesta(propuesta)), 'Aplicado directo (sin aprobación de Santiago)')
+    return { aplicado: true, motivo: null }
+  } catch (e) { return { aplicado: false, motivo: e.message } }
+}
+
+// Anulación pedida sobre una factura ya incorporada.
+export async function aplicarAnulacionAutomatica(solicitudId) {
+  try { await aceptarAnulacion(solicitudId, 'Aplicado directo (sin aprobación de Santiago)'); return { aplicado: true, motivo: null } }
+  catch (e) { return { aplicado: false, motivo: e.message } }
 }
 
 // Movimientos de una factura con lo que hace falta para compararlos (sin los «no cumple»).
