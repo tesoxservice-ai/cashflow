@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { movimientoUnico, efectoDeNota, creditosDelProveedor, totalCreditos } from './facturasNotas.js'
+import { movimientoUnico, efectoDeNota, repartirNota, creditosDelProveedor, totalCreditos } from './facturasNotas.js'
 import { importeEfectivo, importeFacturado } from './importeEfectivo.js'
 
 const M = 1_000_000
@@ -87,4 +87,40 @@ test('el gasto proyectado descuenta lo facturado NETO de notas: una NC libera pr
   assert.equal(conNC.reduce((s, f) => s + f.saldoProyectado, 0), 20)  // la NC de 20 vuelve a estar disponible
   // sin el campo (pantallas viejas) se sigue usando el bruto, como siempre
   assert.equal(calcularGastosProyectados(pres, [factura], [], [{ id: 'o1' }], hoy).length, 0)
+})
+
+test('repartirNota: NC de $1 M sobre una factura de $10 M repartida 60/40 entre 2 obras: $600 mil y $400 mil, la suma exacta', () => {
+  const movs = [mov({ id: 'a', monto_bruto: 6 * M, fecha_pago: '2026-12-20' }), mov({ id: 'b', monto_bruto: 4 * M, fecha_pago: '2026-12-20' })]
+  const r = repartirNota({ tipo: 'NC', importe_total: 1 * M }, movs)
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.partes.map(p => p.importe), [600_000, 400_000])
+  assert.equal(r.cajaAntes, 10 * M)
+  assert.equal(r.cajaDespues, 9 * M)
+  assert.equal(r.facturadoDespues, 9 * M)
+  assert.equal(r.creditoAFavor, false)
+})
+
+test('repartirNota: el redondeo no pierde centavos (3 partes iguales de 100,00 dan 33,33 + 33,33 + 33,34)', () => {
+  const movs = ['a', 'b', 'c'].map(id => mov({ id, monto_bruto: 1000, fecha_pago: '2026-12-20' }))
+  const r = repartirNota({ tipo: 'NC', importe_total: 100 }, movs)
+  assert.deepEqual(r.partes.map(p => p.importe), [33.33, 33.33, 33.34])
+  assert.equal(r.partes.reduce((s, p) => s + p.importe, 0).toFixed(2), '100.00')
+})
+
+test('repartirNota: una parte ya pagada queda como crédito a favor y la otra baja la caja', () => {
+  const movs = [mov({ id: 'a', monto_bruto: 5 * M, estado: 'ejecutado', fecha_pago: '2026-12-10' }), mov({ id: 'b', monto_bruto: 5 * M, fecha_pago: '2026-12-20' })]
+  const r = repartirNota({ tipo: 'NC', importe_total: 1 * M }, movs)
+  assert.equal(r.ok, true)
+  assert.equal(r.creditoAFavor, true)
+  assert.equal(r.afectaCaja, true)
+  assert.equal(r.creditoImporte, 500_000)
+  assert.equal(r.cajaDespues, r.cajaAntes - 500_000)
+})
+
+test('repartirNota: ND con una parte ya pagada se frena; un solo movimiento se lleva todo; los no cumple no cuentan', () => {
+  const pagado = mov({ id: 'a', estado: 'ejecutado', fecha_pago: '2026-12-10' })
+  assert.equal(repartirNota({ tipo: 'ND', importe_total: 100 }, [pagado, mov({ id: 'b', fecha_pago: '2026-12-20' })]).ok, false)
+  const uno = repartirNota({ tipo: 'NC', importe_total: 2 * M }, [mov(), mov({ id: 'x', estado_proyeccion: 'no_cumple' })])
+  assert.deepEqual(uno.partes.map(p => p.importe), [2 * M])
+  assert.equal(repartirNota({ tipo: 'NC', importe_total: 1 }, []).ok, false)
 })

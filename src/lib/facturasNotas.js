@@ -5,7 +5,8 @@
 // vuelve a controlar todo; esto es para mostrarle a Santiago qué va a pasar ANTES de aceptar.
 //
 // Reglas (decididas con Santiago el 9/12):
-//   · La nota se aplica a UN movimiento de la factura (no se reparte entre obras: el prorrateo de una NC se descartó).
+//   · La nota se aplica a UN movimiento de la factura, o se reparte proporcional entre todos (16/12: antes se obligaba a
+//     elegir una sola obra). Si la factura tiene un solo movimiento, es ese.
 //   · NC antes del pago:   el movimiento baja → baja la caja y baja lo facturado del presupuesto.
 //   · ND antes del pago:   el movimiento sube.
 //   · NC DESPUÉS del pago: la caja no cambia (el banco ya movió esa plata). Baja lo facturado del presupuesto y
@@ -47,6 +48,40 @@ export function efectoDeNota(nota, movimiento, notasPrevias = []) {
     ok: true, error: null, pagado, creditoAFavor, afectaCaja: !pagado,
     facturadoAntes, facturadoDespues, cajaAntes, cajaDespues,
     baseBanco: importeBase(m),
+  }
+}
+
+// Reparto de una nota entre TODOS los movimientos vigentes de la factura (cuando está repartida entre obras o en varios pagos).
+// Cada movimiento se lleva una parte proporcional a su importe; la última se lleva el resto para que sumen exacto.
+// Tiene que dar lo mismo que aprobar_nota() en sql/facturas_etapa5b_nota_repartida.sql (mismo orden: fecha de pago, después id).
+// movimientos: filas de movimientos vigentes   notasPorMov: { [movimiento_id]: filas de `notas` previas }
+export function repartirNota(nota, movimientos = [], notasPorMov = {}) {
+  const vivos = movimientos.filter(m => m.estado_proyeccion !== 'no_cumple')
+    .sort((a, b) => String(a.fecha_pago ?? '9999').localeCompare(String(b.fecha_pago ?? '9999')) || String(a.id).localeCompare(String(b.id)))
+  if (!vivos.length) return { ok: false, error: 'La factura no tiene movimientos vigentes.' }
+  const total = redondear(nota.importe_total)
+  const pesoTotal = vivos.reduce((s, m) => s + Number(m.monto_bruto || 0), 0)
+  if (vivos.length > 1 && pesoTotal <= 0) return { ok: false, error: 'Los movimientos de la factura no tienen importe para repartir la nota.' }
+
+  let resto = total
+  const partes = []
+  for (let i = 0; i < vivos.length; i++) {
+    const m = vivos[i]
+    const importe = vivos.length === 1 ? total : i === vivos.length - 1 ? redondear(resto) : redondear(total * Number(m.monto_bruto || 0) / pesoTotal)
+    resto = redondear(resto - importe)
+    if (importe === 0) continue
+    const efecto = efectoDeNota({ tipo: nota.tipo, importe_total: importe }, m, notasPorMov[m.id] ?? [])
+    if (!efecto.ok) return { ok: false, error: `En el movimiento de ${m.fecha_pago ?? 's/f'}: ${efecto.error}` }
+    partes.push({ movimiento: m, importe, efecto })
+  }
+  const suma = k => redondear(partes.reduce((s, p) => s + p.efecto[k], 0))
+  return {
+    ok: true, error: null, partes,
+    creditoAFavor: partes.some(p => p.efecto.creditoAFavor),
+    creditoImporte: redondear(partes.filter(p => p.efecto.creditoAFavor).reduce((s, p) => s + p.importe, 0)),
+    afectaCaja: partes.some(p => p.efecto.afectaCaja),
+    facturadoAntes: suma('facturadoAntes'), facturadoDespues: suma('facturadoDespues'),
+    cajaAntes: suma('cajaAntes'), cajaDespues: suma('cajaDespues'),
   }
 }
 

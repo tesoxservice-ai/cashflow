@@ -13,7 +13,7 @@ import {
   aprobarFactura, resolverFactura, movimientosVivosDeFactura, aceptarCambio, aceptarAnulacion, rechazarCambio, anularFactura,
   aprobarNota, notasDeMovimientos, creditosAFavor,
 } from '../../lib/facturasDatos'
-import { efectoDeNota, movimientoUnico, creditosDelProveedor, totalCreditos } from '../../lib/facturasNotas'
+import { efectoDeNota, repartirNota, movimientoUnico, creditosDelProveedor, totalCreditos } from '../../lib/facturasNotas'
 import { estadoComoPropuesta, diferencias, movimientosDePropuesta, compararMovimientos, paraLaBase, hayPagosEjecutados } from '../../lib/facturasCambios'
 import { generarMovimientos, validarFactura } from '../../lib/facturasNegocio'
 import { impactoPresupuesto, resumenMovimientos } from '../../lib/facturasRevision'
@@ -468,7 +468,7 @@ function AnularDirecto({ f, esNota = false, onListo, onError }) {
 function NotaRevision({ f, r, nombres, onRecargar }) {
   const navigate = useNavigate()
   const [datos, setDatos] = useState(null)           // { orig, vivos, notasMov, obras, rubros }
-  const [elegido, setElegido] = useState(null)       // id del movimiento al que se aplica
+  const [elegido, setElegido] = useState(null)       // id del movimiento al que se aplica, o 'reparto' (proporcional entre todos)
   const [paso, setPaso] = useState(null)             // 'aceptar' | 'devuelta' | 'rechazada'
   const [comentario, setComentario] = useState('')
   const [trabajando, setTrabajando] = useState(false)
@@ -484,9 +484,9 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
         const notasMov = await notasDeMovimientos(vivos.map(x => x.id))
         if (!vivo) return
         setDatos({ orig, vivos, notasMov, obras: m.obras, rubros: m.rubros })
-        // Si la nota ya fue aceptada, el movimiento elegido es el que quedó guardado; si no, el único que hay.
+        // Si la nota ya fue aceptada, el movimiento elegido es el que quedó guardado; si no, el único que hay, o el reparto proporcional si son varios.
         const aplicada = notasMov.find(n => n.factura_nota_id === f.id)
-        setElegido(aplicada?.movimiento_id ?? movimientoUnico(vivos).unico?.id ?? null)
+        setElegido(aplicada?.movimiento_id ?? movimientoUnico(vivos).unico?.id ?? (vivos.length > 1 ? 'reparto' : null))
       } catch (e) { if (vivo) setError(e.message) }
     })()
     return () => { vivo = false }
@@ -504,8 +504,14 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
   const origenListo = Boolean(original?.incorporada)
   const previas = mid => notasMov.filter(n => n.movimiento_id === mid && n.factura_nota_id !== f.id)
   const movElegido = vivos.find(x => x.id === elegido) ?? null
-  const efecto = esperando && origenListo ? efectoDeNota({ tipo: f.tipo, importe_total: f.importe_total }, movElegido, movElegido ? previas(movElegido.id) : []) : null
-  const aplicadaEn = notasMov.find(n => n.factura_nota_id === f.id)
+  const repartiendo = elegido === 'reparto' && vivos.length > 1
+  const notasPorMov = Object.fromEntries(vivos.map(x => [x.id, previas(x.id)]))
+  const efecto = esperando && origenListo
+    ? (repartiendo ? repartirNota({ tipo: f.tipo, importe_total: f.importe_total }, vivos, notasPorMov)
+                   : efectoDeNota({ tipo: f.tipo, importe_total: f.importe_total }, movElegido, movElegido ? previas(movElegido.id) : []))
+    : null
+  const aplicadas = notasMov.filter(n => n.factura_nota_id === f.id)   // una fila por movimiento si se repartió
+  const aplicadaEn = aplicadas[0]
   const tiempo = armarLineaDeTiempo(r.eventos)
 
   const correr = async (fn, msg) => {
@@ -513,8 +519,8 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
     try { await fn(); setHecho(msg); setPaso(null); setComentario(''); await onRecargar() }
     catch (e) { setError(e.message) } finally { setTrabajando(false) }
   }
-  const aceptar = () => correr(() => aprobarNota(f.id, elegido),
-    efecto?.creditoAFavor ? 'Listo: la nota quedó como crédito a favor del proveedor (la caja no cambia).' : 'Listo: la nota se aplicó a la factura y ya cuenta en el Cash Flow y el presupuesto.')
+  const aceptar = () => correr(() => aprobarNota(f.id, repartiendo ? null : elegido),
+    efecto?.creditoAFavor && !efecto?.afectaCaja ? 'Listo: la nota quedó como crédito a favor del proveedor (la caja no cambia).' : 'Listo: la nota se aplicó a la factura y ya cuenta en el Cash Flow y el presupuesto.')
   const decidir = () => correr(() => resolverFactura(f.id, paso, comentario.trim()),
     paso === 'devuelta' ? 'La nota volvió a Jonatan con tu comentario.' : 'La nota quedó rechazada.')
 
@@ -554,27 +560,32 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
         </div>
 
         <div className={`${CARD} overflow-hidden xl:col-span-2`}>
-          <h2 className="text-slate-900 font-bold text-sm px-5 pt-5 pb-1">{aplicadaEn ? 'A qué movimiento se aplicó' : 'A qué movimiento se aplica'}</h2>
-          <p className="px-5 pb-3 text-xs text-slate-400">La nota se aplica a un solo movimiento de la factura. {vivos.length > 1 && !aplicadaEn ? 'Esta factura tiene varios: elegí cuál.' : ''}</p>
+          <h2 className="text-slate-900 font-bold text-sm px-5 pt-5 pb-1">{aplicadas.length > 1 ? 'A qué movimientos se aplicó' : aplicadaEn ? 'A qué movimiento se aplicó' : 'A qué movimiento se aplica'}</h2>
+          <p className="px-5 pb-3 text-xs text-slate-400">{vivos.length > 1 && !aplicadaEn ? 'Esta factura tiene varios movimientos (obras o pagos): por defecto la nota se reparte proporcional entre todos; si corresponde a uno solo, elegilo.' : 'La nota se aplica al movimiento de la factura.'}</p>
           {!origenListo && <div className="mx-5 mb-4"><Aviso>La factura original todavía no está en el Cash Flow. Primero aceptá la factura; después se acepta la nota.</Aviso></div>}
+          {origenListo && esperando && vivos.length > 1 && (
+            <label className="mx-5 mb-3 flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="radio" name="mov" checked={repartiendo} onChange={() => setElegido('reparto')} />Repartir proporcional entre todos los movimientos <span className="text-slate-400">(según lo que pesa cada uno)</span></label>
+          )}
           {origenListo && (
             <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead><tr className="border-y border-slate-100 bg-slate-50/60">
-                {['', 'Fecha pago', 'Obra', 'Rubro', 'Estado', 'Importe'].map((h, i) => <th key={i} className={`px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider ${h === 'Importe' ? 'text-right' : 'text-left'}`}>{h}</th>)}
+                {['', 'Fecha pago', 'Obra', 'Rubro', 'Estado', 'Importe', ...(aplicadas.length > 1 || repartiendo ? ['De la nota'] : [])].map((h, i) => <th key={i} className={`px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider ${h === 'Importe' || h === 'De la nota' ? 'text-right' : 'text-left'}`}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {vivos.map(m => {
-                  const sel = elegido === m.id
+                  const parteDeNota = aplicadas.length ? aplicadas.find(x => x.movimiento_id === m.id)?.monto : repartiendo ? efecto?.partes?.find(x => x.movimiento.id === m.id)?.importe : null
+                  const sel = aplicadas.length ? aplicadas.some(x => x.movimiento_id === m.id) : (repartiendo || elegido === m.id)
                   return (
                     <tr key={m.id} className={`border-b border-slate-50 ${sel ? 'bg-teal-50/60' : ''}`}>
-                      <td className="px-4 py-2.5">{esperando && vivos.length > 1 ? <input type="radio" name="mov" checked={sel} onChange={() => setElegido(m.id)} /> : (sel ? '✓' : '')}</td>
+                      <td className="px-4 py-2.5">{esperando && vivos.length > 1 ? <input type="radio" name="mov" checked={elegido === m.id} onChange={() => setElegido(m.id)} /> : (sel ? '✓' : '')}</td>
                       <td className="px-4 py-2.5 whitespace-nowrap">{fmtFecha(m.fecha_pago)}</td><td className="px-4 py-2.5">{obra(m.obra_id)}</td><td className="px-4 py-2.5 text-slate-600">{rubro(m.rubro_id)}</td>
                       <td className="px-4 py-2.5">{m.estado === 'ejecutado' ? <Chip tono="emerald">pagado</Chip> : <Chip>por pagar</Chip>}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{fmtARS(m.monto_bruto)}</td>
+                      {(aplicadas.length > 1 || repartiendo) && <td className="px-4 py-2.5 text-right tabular-nums text-teal-800">{parteDeNota != null ? `${esNC ? '−' : '+'} ${fmtARS(parteDeNota)}` : ''}</td>}
                     </tr>
                   )
                 })}
-                {!vivos.length && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400 text-sm">La factura no tiene movimientos vigentes.</td></tr>}
+                {!vivos.length && <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400 text-sm">La factura no tiene movimientos vigentes.</td></tr>}
               </tbody>
             </table></div>
           )}
@@ -588,10 +599,10 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
           {efecto?.ok && (
             <ul className="text-sm text-slate-700 space-y-1.5">
               <li><b>Cash Flow:</b> {efecto.afectaCaja
-                ? <>el pago pasa de {fmtARS(efecto.cajaAntes)} a <b>{fmtARS(efecto.cajaDespues)}</b>.</>
-                : <>no cambia: ese pago ya se hizo ({fmtARS(efecto.cajaAntes)}).</>}</li>
-              <li><b>Presupuesto:</b> lo facturado de ese movimiento pasa de {fmtARS(efecto.facturadoAntes)} a <b>{fmtARS(efecto.facturadoDespues)}</b>.</li>
-              {efecto.creditoAFavor && <li className="text-sky-800"><b>Crédito a favor:</b> como el pago ya salió, queda {fmtARS(f.importe_total)} a favor con {f.proveedor} para descontar de su próxima factura. Lo ves en la bandeja y lo marcás cuando lo uses.</li>}
+                ? <>{repartiendo ? 'los pagos pasan' : 'el pago pasa'} de {fmtARS(efecto.cajaAntes)} a <b>{fmtARS(efecto.cajaDespues)}</b>{repartiendo && efecto.creditoAFavor ? ' (lo que ya se pagó no cambia)' : ''}.</>
+                : <>no cambia: {repartiendo ? 'esos pagos ya se hicieron' : 'ese pago ya se hizo'} ({fmtARS(efecto.cajaAntes)}).</>}</li>
+              <li><b>Presupuesto:</b> lo facturado {repartiendo ? 'de la factura' : 'de ese movimiento'} pasa de {fmtARS(efecto.facturadoAntes)} a <b>{fmtARS(efecto.facturadoDespues)}</b>.</li>
+              {efecto.creditoAFavor && <li className="text-sky-800"><b>Crédito a favor:</b> como {repartiendo ? 'una parte del pago ya salió' : 'el pago ya salió'}, queda {fmtARS(efecto.creditoImporte ?? f.importe_total)} a favor con {f.proveedor} para descontar de su próxima factura. Lo ves en la bandeja y lo marcás cuando lo uses.</li>}
             </ul>
           )}
         </div>
@@ -609,7 +620,7 @@ function NotaRevision({ f, r, nombres, onRecargar }) {
           )}
           {paso === 'aceptar' && efecto?.ok && (
             <div className="bg-teal-50 border border-teal-100 rounded-xl px-4 py-4 space-y-3">
-              <p className="text-sm text-teal-900">Se {esNC ? 'descuentan' : 'suman'} <b>{fmtARS(f.importe_total)}</b> {efecto.creditoAFavor ? 'como crédito a favor (la caja no cambia)' : `${esNC ? 'del' : 'al'} movimiento del Cash Flow`}. ¿Confirmás?</p>
+              <p className="text-sm text-teal-900">Se {esNC ? 'descuentan' : 'suman'} <b>{fmtARS(f.importe_total)}</b> {repartiendo ? `repartidos proporcional entre ${efecto.partes.length} movimientos de la factura${efecto.creditoAFavor ? ' (la parte ya pagada queda como crédito a favor y la caja no cambia)' : ''}` : efecto.creditoAFavor ? 'como crédito a favor (la caja no cambia)' : `${esNC ? 'del' : 'al'} movimiento del Cash Flow`}. ¿Confirmás?</p>
               <div className="flex gap-3">
                 <button className={CLS_BOTON_PRIMARIO} style={{ backgroundColor: '#0e7490' }} disabled={trabajando} onClick={aceptar}>{trabajando ? 'Aplicando…' : 'Sí, aceptar'}</button>
                 <button className={CLS_BOTON_SECUNDARIO} disabled={trabajando} onClick={() => setPaso(null)}>Cancelar</button>
