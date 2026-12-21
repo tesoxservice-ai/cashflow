@@ -10,7 +10,7 @@
 
 import { useMemo, useState } from 'react'
 import { CARD, EstadoVacioPremium, fmtARS, fmtFecha, hoyISO } from '../directorio/utilsDirectorio'
-import { agruparAgenda } from '../../lib/facturasUI'
+import { agruparAgenda, coincideBusqueda } from '../../lib/facturasUI'
 import { Chip, ChipDecision, FORMA_TEXTO } from './componentes'
 
 // Las filas «extra» de Jonatan (factura del módulo que todavía no está en el Cash Flow) tienen id 'm-…' y no se editan acá.
@@ -25,6 +25,7 @@ const MOSTRAR = [['por_pagar', 'Por pagar'], ['pagadas', 'Pagadas'], ['todas', '
 export default function AgendaVista({ filas, obras, abrir, editar, verPasados }) {
   const [mostrar, setMostrar] = useState('por_pagar')
   const [estado, setEstado] = useState('todos')        // 'todos' | estado de Jonatan | 'sin_dato'
+  const [busqueda, setBusqueda] = useState('')
   const [abierta, setAbierta] = useState(null)     // id de la fila con el panel de edición abierto
   const [borrador, setBorrador] = useState({ estado: '', fecha: '' })
   const [guardando, setGuardando] = useState(false)
@@ -44,7 +45,8 @@ export default function AgendaVista({ filas, obras, abrir, editar, verPasados })
   // Lo que se ve según «Por pagar / Pagadas / Todas» y las fechas pasadas (los contadores de estado respetan eso).
   const visibles = useMemo(() => filas.filter(p =>
     (mostrar === 'todas' || (mostrar === 'pagadas' ? p.estadoPago === 'pagado' : p.estadoPago !== 'pagado'))
-    && (verPasados || p.fecha_pago >= hoy)), [filas, mostrar, verPasados, hoy])
+    && (verPasados || p.fecha_pago >= hoy)
+    && coincideBusqueda(p, busqueda, codigoObra[p.obra_id])), [filas, mostrar, verPasados, hoy, busqueda, codigoObra])
   const claveEstado = p => p.estadoJonatan ?? 'sin_dato'
   const cuenta = k => visibles.filter(p => k === 'todos' || claveEstado(p) === k).length
   const semanas = useMemo(() => agruparAgenda(visibles.filter(p => estado === 'todos' || claveEstado(p) === estado)), [visibles, estado])
@@ -58,6 +60,10 @@ export default function AgendaVista({ filas, obras, abrir, editar, verPasados })
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
+        <div className="relative">
+          <input type="search" value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar proveedor, número, obra o importe…" autoFocus
+            className="w-72 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/30" />
+        </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
           {MOSTRAR.map(([k, t]) => <Boton key={k} activo={mostrar === k} onClick={() => setMostrar(k)}>{t}</Boton>)}
         </div>
@@ -69,7 +75,7 @@ export default function AgendaVista({ filas, obras, abrir, editar, verPasados })
         <span className="ml-auto text-sm text-slate-500">Total en pantalla: <b className="text-slate-800 tabular-nums">{fmtARS(total)}</b></span>
       </div>
 
-      {semanas.length === 0 && <EstadoVacioPremium titulo="No hay pagos para mostrar" descripcion="Probá con otro filtro o marcá «Incluir fechas pasadas»." icono="calendario" />}
+      {semanas.length === 0 && <EstadoVacioPremium titulo="No hay pagos para mostrar" descripcion={busqueda ? `No hay nada con «${busqueda}» en esta vista. Probá con «Todas» arriba o marcá «Incluir fechas pasadas».` : 'Probá con otro filtro o marcá «Incluir fechas pasadas».'} icono="calendario" />}
       {semanas.map(s => (
         <div key={s.semana} className={`${CARD} overflow-hidden`}>
           <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between">

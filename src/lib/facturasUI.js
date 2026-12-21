@@ -136,6 +136,17 @@ export function agruparAgenda(pagos) {
 //   estadoJonatan = lo que Jonatan puso en su factura (Pendiente, Pre Aprobada, Aprobada, OP DIRECTA...); null si el movimiento
 //                   no viene del módulo (carga histórica) y por lo tanto Jonatan no lo marcó.
 //   estadoPago    = 'pagado' (ya ejecutado), 'vencido' (sigue proyectado y la fecha ya pasó) o 'programado'.
+// Buscador de la agenda: cada palabra escrita tiene que aparecer en el proveedor, el número, el código de obra, el estado o el importe
+// (sin importar mayúsculas, acentos ni puntos). «961», «losa 961», «670» o «93775» encuentran lo que corresponde.
+const plano = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+export function coincideBusqueda(fila, texto, codigoObra = '') {
+  const palabras = plano(texto).split(/\s+/).filter(Boolean)
+  if (!palabras.length) return true
+  const letras = plano(`${fila.proveedor ?? ''} ${fila.numero_factura ?? ''} ${codigoObra} ${fila.estadoJonatan ?? ''}`)
+  const importe = String(Math.round(Number(fila.importe) || 0))
+  return palabras.every(w => letras.includes(w) || (/^[\d.,]+$/.test(w) && importe.includes(w.replace(/[.,]/g, ''))))
+}
+
 export function armarAgendaCashFlow(movimientos, facturasPorId = {}, hoy) {
   return (movimientos ?? [])
     .filter(m => m.tipo === 'egreso' && m.categoria === 'factura' && m.fecha_pago && m.estado_proyeccion !== 'no_cumple')

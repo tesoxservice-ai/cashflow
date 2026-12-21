@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { armarNovedades, clasificarCoincidencias, contarBandeja, agruparAgenda, lunesDe, netoConNotas, sePuedeEditar } from './facturasUI.js'
+import { armarNovedades, coincideBusqueda, clasificarCoincidencias, contarBandeja, agruparAgenda, lunesDe, netoConNotas, sePuedeEditar } from './facturasUI.js'
 
 test('duplicado exacto: mismo proveedor (aunque escrito distinto) + mismo número', () => {
   const c = [{ origen: 'cash_flow', proveedor: 'FEITO DANIEL', numero_factura: '0001-00001234', monto: 500 }]
@@ -163,4 +163,20 @@ test('mismo número de factura en otro punto de venta NO es repetida (1-961 cont
   const c = [{ proveedor: 'Otro SA', numero_factura: '2-961', monto: 1 }]
   const r = clasificarCoincidencias(c, { proveedor: 'LOSA RODOLFO ERNESTO', numero: '1-961', monto: 5 })
   assert.equal(r.exactas.length + r.probables.length, 0)
+})
+
+test('buscador de la agenda: proveedor, número, obra, estado e importe; sin importar mayúsculas ni acentos', () => {
+  const fila = { proveedor: 'LOSA RODOLFO ERNESTO', numero_factura: 'C 00001-00000961', importe: 93775, estadoJonatan: 'Pre Aprobada' }
+  const q = t => coincideBusqueda(fila, t, '670')
+  assert.equal(q(''), true)
+  assert.equal(q('losa'), true)
+  assert.equal(q('LOSA 961'), true)
+  assert.equal(q('rodolfo ernesto'), true)
+  assert.equal(q('670'), true)
+  assert.equal(q('pre aprobada'), true)
+  assert.equal(q('93.775'), true)
+  assert.equal(q('93775'), true)
+  assert.equal(q('losa 962'), false)
+  assert.equal(q('bruno'), false)
+  assert.equal(coincideBusqueda({ proveedor: 'Pinturería Ñandú', importe: 1 }, 'pintureria nandu'), true)
 })
