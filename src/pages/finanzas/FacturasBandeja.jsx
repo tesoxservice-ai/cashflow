@@ -1,19 +1,28 @@
 // pages/finanzas/FacturasBandeja.jsx
-// Bandeja de Santiago: las facturas que Jonatan cargó (en cualquier estado menos Desaprobada / Sin obra / Sin cargar) y esperan su decisión.
-// Solo Santiago (lib/permisos.js).
+// Centro de novedades de Santiago (desde el 16/12/2026 lo que carga Jonatan entra solo al Cash Flow, sin aprobación): muestra QUÉ FUE LLEGANDO
+// (facturas, notas, cambios, anulaciones), con lo nuevo desde la última visita marcado. Lo que no pudo entrar solo y espera su decisión
+// se avisa arriba y se resuelve desde los otros grupos. Solo Santiago (lib/permisos.js).
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import SidebarFinanzas, { CLASE_SIDEBAR } from './components/SidebarFinanzas'
 import { CARD, TONOS, Icono, ICONOS, CargandoPremium, EstadoVacioPremium, CLS_CAMPO, CLS_BOTON_PRIMARIO, CLS_BOTON_SECUNDARIO, fmtARS, fmtFecha } from '../directorio/utilsDirectorio'
-import { listarTodo, cargarMaestros, nombresDeUsuarios, creditosAFavor, aplicarCredito } from '../../lib/facturasDatos'
-import { netoConNotas } from '../../lib/facturasUI'
+import { listarTodo, cargarMaestros, nombresDeUsuarios, creditosAFavor, aplicarCredito, listarSolicitudesDesde } from '../../lib/facturasDatos'
+import { netoConNotas, armarNovedades } from '../../lib/facturasUI'
 import { totalCreditos } from '../../lib/facturasNotas'
 import { Chip, ChipDecision } from '../facturas/componentes'
 
+const CLAVE_VISTO = 'facturas_novedades_visto'     // cuándo entró Santiago por última vez (en este navegador)
+const DIAS_NOVEDADES = 30
+const CLASE_TEXTO = { factura: ['Factura nueva', 'teal'], nota: ['Nota', 'emerald'], cambio: ['Cambio', 'amber'], anulacion: ['Anulación', 'rose'] }
+const ESTADO_TEXTO = {
+  en_cashflow: ['Entró al Cash Flow', 'emerald'], aplicado: ['Aplicado en el Cash Flow', 'emerald'], esperando: ['Espera tu decisión', 'amber'],
+  devuelta: ['Devuelta a Jonatan', 'slate'], rechazada: ['Rechazada', 'rose'], rechazado: ['Rechazado', 'rose'], anulada: ['Anulada', 'rose'], borrador: ['Sin enviar', 'slate'],
+}
+
 const FILTROS = [
-  ['pendiente_santiago', 'Para decidir'], ['pedidos', 'Cambios pedidos'], ['devuelta', 'Devueltas'], ['incorporada', 'Incorporadas'], ['rechazada', 'Rechazadas'], ['anulada', 'Anuladas'], ['todas', 'Todas'],
+  ['novedades', 'Novedades'], ['pendiente_santiago', 'Para decidir'], ['pedidos', 'Cambios pedidos'], ['devuelta', 'Devueltas'], ['incorporada', 'Incorporadas'], ['rechazada', 'Rechazadas'], ['anulada', 'Anuladas'], ['todas', 'Todas'],
 ]
 
 export default function FacturasBandeja() {
@@ -23,7 +32,9 @@ export default function FacturasBandeja() {
   const [obras, setObras] = useState([])
   const [nombres, setNombres] = useState({})
   const [error, setError] = useState('')
-  const [filtro, setFiltro] = useState('pendiente_santiago')
+  const [filtro, setFiltro] = useState('novedades')
+  const [solicitudes, setSolicitudes] = useState([])
+  const [visto] = useState(() => localStorage.getItem(CLAVE_VISTO) ?? new Date(Date.now() - 7 * 864e5).toISOString())   // lo posterior a esto es «nuevo»
   const [creditos, setCreditos] = useState([])
   const [aplicando, setAplicando] = useState(null)      // id del crédito que se está por marcar como aplicado
   const [comentarioCredito, setComentarioCredito] = useState('')
@@ -38,13 +49,12 @@ export default function FacturasBandeja() {
   useEffect(() => {
     creditosAFavor().then(setCreditos).catch(() => {})
     let vivo = true
-    Promise.all([listarTodo(), cargarMaestros(), nombresDeUsuarios()])
-      .then(([d, m, n]) => {
+    const desde = new Date(Date.now() - DIAS_NOVEDADES * 864e5).toISOString()
+    Promise.all([listarTodo(), cargarMaestros(), nombresDeUsuarios(), listarSolicitudesDesde(desde)])
+      .then(([d, m, n, sol]) => {
         if (!vivo) return
-        setDatos(d); setObras(m.obras); setNombres(n)
-        // Si no hay facturas nuevas para decidir pero sí pedidos de cambio, se muestra ese grupo primero.
-        const hayNuevas = d.facturas.some(f => f.decision === 'pendiente_santiago')
-        if (!hayNuevas && Object.keys(d.pedidosPorFactura ?? {}).length) setFiltro('pedidos')
+        setDatos(d); setObras(m.obras); setNombres(n); setSolicitudes(sol)
+        localStorage.setItem(CLAVE_VISTO, new Date().toISOString())      // la próxima vez, solo se marca lo posterior a esta visita
       })
       .catch(e => vivo && setError(e.message))
     return () => { vivo = false }
@@ -54,7 +64,9 @@ export default function FacturasBandeja() {
   const facturas = useMemo(() => (datos?.facturas ?? []).filter(f => ['FC', 'OP'].includes(f.tipo)), [datos])
   const notas = useMemo(() => (datos?.facturas ?? []).filter(f => ['NC', 'ND'].includes(f.tipo)), [datos])
   const pedidos = f => datos?.pedidosPorFactura?.[f.id] ?? []
-  const cuenta = k => facturas.filter(f => k === 'pedidos' ? pedidos(f).length > 0 : (k === 'todas' || f.decision === k)).length
+  const novedades = useMemo(() => armarNovedades(datos?.facturas ?? [], solicitudes, new Date(Date.now() - DIAS_NOVEDADES * 864e5).toISOString()), [datos, solicitudes])
+  const esperandoTotal = (datos?.facturas ?? []).filter(f => f.decision === 'pendiente_santiago').length + facturas.filter(f => pedidos(f).length > 0).length
+  const cuenta = k => k === 'novedades' ? novedades.length : facturas.filter(f => k === 'pedidos' ? pedidos(f).length > 0 : (k === 'todas' || f.decision === k)).length
   const filas = facturas.filter(f => filtro === 'pedidos' ? pedidos(f).length > 0 : (filtro === 'todas' || f.decision === filtro))
     .sort((a, b) => (a.decision_en ?? a.created_at).localeCompare(b.decision_en ?? b.created_at) * (['pendiente_santiago', 'pedidos'].includes(filtro) ? 1 : -1))
   const notasPendientes = notas.filter(n => n.decision === 'pendiente_santiago')
@@ -66,8 +78,8 @@ export default function FacturasBandeja() {
         <div className="flex items-start gap-4">
           <span className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center ${TONOS.teal}`}><Icono {...ICONOS.lista} className="w-6 h-6" /></span>
           <div>
-            <h1 className="text-slate-900 text-2xl font-extrabold tracking-tight">Facturas a aprobar</h1>
-            <p className="text-slate-400 text-sm mt-0.5">Las facturas que Jonatan cargó, desde que las guarda (Pendiente, Pre Aprobada, Aprobada u OP DIRECTA). Al aceptarlas se crean en el Cash Flow.</p>
+            <h1 className="text-slate-900 text-2xl font-extrabold tracking-tight">Novedades de facturas</h1>
+            <p className="text-slate-400 text-sm mt-0.5">Lo que fue cargando Jonatan (últimos {DIAS_NOVEDADES} días). Entra solo al Cash Flow: acá lo ves llegar. Lo que no pudo entrar solo te espera en «Para decidir».</p>
           </div>
         </div>
 
@@ -84,6 +96,13 @@ export default function FacturasBandeja() {
                 </button>
               ))}
             </div>
+
+            {esperandoTotal + notasPendientes.length > 0 && filtro === 'novedades' && (
+              <div className="bg-amber-50 border border-amber-100 text-amber-900 text-sm rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                <span><b>{esperandoTotal + notasPendientes.length}</b> {esperandoTotal + notasPendientes.length === 1 ? 'espera' : 'esperan'} tu decisión: no {esperandoTotal + notasPendientes.length === 1 ? 'pudo' : 'pudieron'} entrar solas al Cash Flow.</span>
+                <button className={CLS_BOTON_SECUNDARIO} onClick={() => setFiltro(facturas.some(f => f.decision === 'pendiente_santiago') ? 'pendiente_santiago' : 'pedidos')}>Verlas →</button>
+              </div>
+            )}
 
             {notasPendientes.length > 0 && (
               <div className={`${CARD} overflow-hidden`}>
@@ -127,7 +146,34 @@ export default function FacturasBandeja() {
               </div>
             )}
 
-            {filas.length === 0 ? (
+            {filtro === 'novedades' ? (
+              novedades.length === 0 ? (
+                <EstadoVacioPremium titulo="Todavía no llegó nada" descripcion={`Cuando Jonatan cargue una factura, una nota o pida un cambio lo vas a ver acá (últimos ${DIAS_NOVEDADES} días).`} icono="lista" />
+              ) : (
+                <div className={`${CARD} overflow-hidden`}>
+                  {novedades.map((e, i) => {
+                    const f = e.factura, esNueva = e.fecha > visto
+                    const dia = e.fecha.slice(0, 10), nuevoDia = i === 0 || novedades[i - 1].fecha.slice(0, 10) !== dia
+                    const [txtClase, tonoClase] = CLASE_TEXTO[e.clase], [txtEstado, tonoEstado] = ESTADO_TEXTO[e.estado] ?? ESTADO_TEXTO.borrador
+                    const codigos = [...new Set((datos.obrasPorFactura[e.clase === 'nota' ? f.factura_original_id : f.id] ?? []).map(o => codigoObra[o.obra_id] ?? '?'))]
+                    const signo = e.clase === 'nota' ? (f.tipo === 'NC' ? '− ' : '+ ') : ''
+                    return (
+                      <div key={e.id}>
+                        {nuevoDia && <p className="px-5 py-2 bg-slate-50/70 border-b border-slate-100 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{new Date(`${dia}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
+                        <div onClick={() => navigate(`/finanzas/facturas/${f.id}`)} className={`px-5 py-3 border-b border-slate-50 flex items-center gap-3 flex-wrap cursor-pointer hover:bg-teal-50/40 ${esNueva ? 'bg-teal-50/30' : ''}`}>
+                          <span className="text-xs text-slate-400 w-12 tabular-nums">{new Date(e.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>
+                          <span className="w-36"><Chip tono={tonoClase}>{e.clase === 'nota' ? (f.tipo === 'NC' ? 'Nota de crédito' : 'Nota de débito') : txtClase}</Chip></span>
+                          <span className="min-w-0 flex-1 text-sm"><b className="font-medium text-slate-800">{f.proveedor}</b><span className="text-slate-400"> · {f.numero_factura ?? 's/n'}{codigos.length ? ` · obra ${codigos.join(', ')}` : ''}{nombres[f.ingreso_por] ? ` · ${nombres[f.ingreso_por]}` : ''}</span></span>
+                          {esNueva && <Chip tono="teal">nuevo</Chip>}
+                          <Chip tono={tonoEstado}>{txtEstado}</Chip>
+                          <span className="tabular-nums w-36 text-right text-sm">{e.clase === 'cambio' || e.clase === 'anulacion' ? <span className="text-slate-400">{fmtARS(f.importe_total)}</span> : `${signo}${fmtARS(f.importe_total)}`}</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            ) : filas.length === 0 ? (
               <EstadoVacioPremium titulo={filtro === 'pendiente_santiago' ? 'No hay facturas esperando tu decisión' : filtro === 'pedidos' ? 'No hay pedidos de cambio' : 'No hay facturas en este grupo'}
                 descripcion={filtro === 'pedidos' ? 'Cuando Jonatan pida un cambio o una anulación sobre una factura ya incorporada va a aparecer acá.' : 'Cuando Jonatan cargue una factura va a aparecer acá.'} icono="lista" />
             ) : (

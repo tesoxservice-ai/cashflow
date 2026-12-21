@@ -7,7 +7,7 @@
 //   · agenda de pagos por semana,
 //   · neto de una factura con sus notas.
 
-import { mismoNro, mismoProveedor } from './facturasTexto.js'
+import { mismoNro, mismoNroCompleto, mismoProveedor } from './facturasTexto.js'
 import { validarFactura, aCentavos, deCentavos } from './facturasNegocio.js'
 
 export const PLAZOS = ['7', '10', '15', '30', 'pari passu']
@@ -35,9 +35,11 @@ export const sePuedeEditar = f => !f.incorporada && !['incorporada', 'anulada', 
 export function clasificarCoincidencias(candidatas, nueva) {
   const exactas = [], probables = []
   for (const c of candidatas ?? []) {
-    const nro = nueva.numero ? mismoNro(c.numero_factura, nueva.numero) === true : false
+    const nro = nueva.numero ? (mismoNro(c.numero_factura, nueva.numero) === true || mismoNroCompleto(c.numero_factura, nueva.numero)) : false
     const prov = nueva.proveedor ? mismoProveedor(c.proveedor, nueva.proveedor) : false
-    const monto = Math.abs(Number(c.monto) - Number(nueva.monto)) < 0.01
+    // El mismo importe, o el mismo con / sin 21 % de IVA (una copia cargada con IVA y la otra sin).
+    const a = Number(c.monto), b = Number(nueva.monto)
+    const monto = Math.abs(a - b) < 0.01 || Math.abs(a - b * 1.21) < 1 || Math.abs(a * 1.21 - b) < 1
     if (nro && prov) exactas.push(c)
     else if (nro || (prov && monto)) probables.push(c)
   }
@@ -74,6 +76,28 @@ export function contarBandeja(facturas, obrasPorFactura, pagosPorFactura, hoyISO
     facturas.filter(n => ['NC', 'ND'].includes(n.tipo) && n.decision === 'pendiente_santiago' && n.factura_original_id).map(n => n.factura_original_id))
   r.conNota = vivas.filter(f => conNotaPendiente.has(f.id)).map(f => f.id)
   return r
+}
+
+// ── Novedades (centro de notificaciones de Santiago) ───────────────────────────────────────────
+// Qué fue llegando de Jonatan, más nuevo primero. facturas: filas de `facturas` (FC, OP, NC, ND); solicitudes: filas de `solicitudes_cambio`
+// (cambios y anulaciones sobre facturas ya incorporadas); desdeISO: solo lo posterior a esa fecha.
+//   clase:  'factura' | 'nota' | 'cambio' | 'anulacion'
+//   estado: 'en_cashflow' | 'esperando' | 'devuelta' | 'rechazada' | 'anulada' | 'borrador' | 'aplicado' | 'rechazado'
+const ESTADO_DE_DECISION = { incorporada: 'en_cashflow', pendiente_santiago: 'esperando', devuelta: 'devuelta', rechazada: 'rechazada', anulada: 'anulada', sin_solicitud: 'borrador' }
+export function armarNovedades(facturas = [], solicitudes = [], desdeISO = '') {
+  const porId = Object.fromEntries(facturas.map(f => [f.id, f]))
+  const eventos = []
+  for (const f of facturas) {
+    if (!f.created_at || f.created_at < desdeISO) continue
+    eventos.push({ id: 'f-' + f.id, fecha: f.created_at, clase: ['NC', 'ND'].includes(f.tipo) ? 'nota' : 'factura', factura: f, estado: ESTADO_DE_DECISION[f.decision] ?? 'borrador' })
+  }
+  for (const s of solicitudes) {
+    const f = porId[s.factura_id]
+    if (!f || !s.pedida_en || s.pedida_en < desdeISO) continue
+    eventos.push({ id: 's-' + s.id, fecha: s.pedida_en, clase: s.tipo === 'anulacion' ? 'anulacion' : 'cambio', factura: f, solicitud: s,
+      estado: s.estado === 'aceptada' ? 'aplicado' : s.estado === 'rechazada' ? 'rechazado' : 'esperando' })
+  }
+  return eventos.sort((a, b) => b.fecha.localeCompare(a.fecha))
 }
 
 // ── Agenda de pagos ────────────────────────────────────────────────────────────────────────────

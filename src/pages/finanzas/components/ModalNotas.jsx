@@ -181,7 +181,7 @@ export default function ModalNotas({ movimiento, onCerrar, userId }) {
                   </span>
                   {/* Eliminar */}
                   {n.factura_nota_id ? (
-                    <span className="w-4 h-4 shrink-0" title="Se anula desde Facturas a aprobar" />
+                    <span className="w-4 h-4 shrink-0" title="Se anula desde Novedades de facturas" />
                   ) : eliminando === n.id ? (
                     <span className="w-4 h-4 border-2 border-red-300 border-t-red-500
                                      rounded-full animate-spin shrink-0" />

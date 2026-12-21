@@ -90,7 +90,7 @@ function Contenido({ perfil, activo, onIr, onLogout, puedeEditarPresupuestos, pu
     items: [
       ...sec.items,
       ...(puedeEditarPresupuestos ? [{ id: 'presupuestos', label: 'Presupuestos', ruta: '/finanzas/presupuestos' }] : []),
-      ...(puedeAprobar ? [{ id: 'facturasAprobar', label: 'Facturas a aprobar', ruta: '/finanzas/facturas' }] : []),
+      ...(puedeAprobar ? [{ id: 'facturasAprobar', label: 'Novedades de facturas', ruta: '/finanzas/facturas' }] : []),
     ],
   })
   // "Historial de proyecciones" (fotos): solo Santiago
@@ -143,7 +143,7 @@ export default function SidebarFinanzas({ perfil, activo = 'inicio' }) {
   const puedeFotos = puedeGuardarSnapshots(user, perfil)
   const puedeAprobar = puedeAprobarFacturas(user)
   const [pendientes, setPendientes] = useState(0)
-  useEffect(() => { if (puedeAprobar) contarPendientes().then(setPendientes).catch(() => {}) }, [puedeAprobar])
+  useEffect(() => { if (puedeAprobar) contarPendientes(localStorage.getItem('facturas_novedades_visto') ?? new Date(Date.now() - 7 * 864e5).toISOString()).then(setPendientes).catch(() => {}) }, [puedeAprobar])
   const navigate = useNavigate()
   const [abierto, setAbierto] = useState(false)
   const ir = ruta => { setAbierto(false); navigate(ruta) }

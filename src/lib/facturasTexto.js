@@ -47,6 +47,15 @@ export function mismoNro(a, b) {
   return x === y
 }
 
+// Dos números de factura con distinto formato que son el mismo: «1-961» y «C 00001-00000961» (punto de venta 1, número 961).
+// Compara los dos últimos grupos de dígitos como números; hacen falta los dos grupos (punto de venta y número) de cada lado.
+const corridas = s => (String(s ?? '').match(/\d+/g) ?? []).map(Number)
+export function mismoNroCompleto(a, b) {
+  const x = corridas(a), y = corridas(b)
+  if (x.length < 2 || y.length < 2) return false
+  return x.at(-1) === y.at(-1) && x.at(-2) === y.at(-2)
+}
+
 // Palabras "importantes" del nombre (3+ letras), para decidir si dos proveedores son el mismo aunque estén
 // escritos distinto ("DANIEL FEITO" / "FEITO DANIEL", "DOS.H SRL" / "DOS HS SRL").
 const tokens = s => sinAcentos(s).toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(t => t.length >= 3)

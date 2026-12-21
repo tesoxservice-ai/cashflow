@@ -9,6 +9,7 @@ import { CargandoPremium, hoyISO } from '../directorio/utilsDirectorio'
 import { listarTodo, listarAgendaCashFlowJonatan, cargarMaestros } from '../../lib/facturasDatos'
 import { armarAgendaCashFlow } from '../../lib/facturasUI'
 import AgendaVista from './AgendaVista'
+import useRefrescar from '../../lib/useRefrescar'
 
 export default function AgendaPagos() {
   const navigate = useNavigate()
@@ -19,11 +20,13 @@ export default function AgendaPagos() {
   const [verPasados, setVerPasados] = useState(false)
   const hoy = hoyISO()
 
-  useEffect(() => {
+  const cargar = () => {
     listarTodo().then(setDatos).catch(e => setError(e.message))
     listarAgendaCashFlowJonatan().then(setMovimientos).catch(e => setError(e.message))
     cargarMaestros().then(m => setObras(m.obras)).catch(() => {})
-  }, [])
+  }
+  useEffect(cargar, [])
+  useRefrescar(cargar)      // se actualiza sola al volver a la pestaña y cada minuto
 
   const filas = useMemo(() => {
     if (!datos || !movimientos) return []

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clasificarCoincidencias, contarBandeja, agruparAgenda, lunesDe, netoConNotas, sePuedeEditar } from './facturasUI.js'
+import { armarNovedades, clasificarCoincidencias, contarBandeja, agruparAgenda, lunesDe, netoConNotas, sePuedeEditar } from './facturasUI.js'
 
 test('duplicado exacto: mismo proveedor (aunque escrito distinto) + mismo número', () => {
   const c = [{ origen: 'cash_flow', proveedor: 'FEITO DANIEL', numero_factura: '0001-00001234', monto: 500 }]
@@ -131,4 +131,36 @@ test('agenda de Administración: toma el estado que puso Jonatan y marca pagado 
   // Un movimiento viejo (sin factura del módulo) usa el estado copiado de la planilla; si tiene factura, manda el de la factura.
   const v = armarAgendaCashFlow([mov('h', { estado_jonatan: 'Aprobada' }), mov('i', { factura_id: 'f1', estado_jonatan: 'Aprobada' })], facturas, '2026-12-14')
   assert.deepEqual(v.map(x => x.estadoJonatan), ['Aprobada', 'Pre Aprobada'])
+})
+
+test('armarNovedades: factura, nota, cambio y anulación, lo más nuevo primero, y solo lo posterior a la fecha', () => {
+  const facturas = [
+    { id: 'a', tipo: 'FC', decision: 'incorporada', created_at: '2026-12-10T10:00:00Z' },
+    { id: 'b', tipo: 'NC', decision: 'pendiente_santiago', created_at: '2026-12-12T10:00:00Z', factura_original_id: 'a' },
+    { id: 'c', tipo: 'FC', decision: 'devuelta', created_at: '2026-11-01T10:00:00Z' },
+  ]
+  const solicitudes = [
+    { id: 's1', factura_id: 'a', tipo: 'cambio', estado: 'aceptada', pedida_en: '2026-12-11T10:00:00Z' },
+    { id: 's2', factura_id: 'a', tipo: 'anulacion', estado: 'pendiente', pedida_en: '2026-12-13T10:00:00Z' },
+    { id: 's3', factura_id: 'zzz', tipo: 'cambio', estado: 'pendiente', pedida_en: '2026-12-13T11:00:00Z' },
+  ]
+  const n = armarNovedades(facturas, solicitudes, '2026-12-01T00:00:00Z')
+  assert.deepEqual(n.map(x => [x.clase, x.estado]), [['anulacion', 'esperando'], ['nota', 'esperando'], ['cambio', 'aplicado'], ['factura', 'en_cashflow']])
+  assert.equal(armarNovedades(facturas, solicitudes, '').length, 5)
+})
+
+test('caso Losa: mismo proveedor y mismo número escrito distinto («1-961» / «C 00001-00000961») es repetida aunque el importe difiera', () => {
+  const c = [{ origen: 'cash_flow', proveedor: 'LOSA RODOLFO ERNESTO', numero_factura: 'C 00001-00000961', monto: 93775 }]
+  const r = clasificarCoincidencias(c, { proveedor: 'LOSA RODOLFO ERNESTO', numero: '1-961', monto: 77500 })
+  assert.equal(r.exactas.length, 1)
+})
+test('mismo proveedor e importe con y sin 21 % de IVA es repetida probable', () => {
+  const c = [{ proveedor: 'Pinturas del Sur SRL', numero_factura: '0001-55', monto: 93775 }]
+  assert.equal(clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '0001-99', monto: 77500 }).probables.length, 1)
+  assert.equal(clasificarCoincidencias(c, { proveedor: 'Pinturas del Sur', numero: '0001-99', monto: 80000 }).probables.length, 0)
+})
+test('mismo número de factura en otro punto de venta NO es repetida (1-961 contra 2-961)', () => {
+  const c = [{ proveedor: 'Otro SA', numero_factura: '2-961', monto: 1 }]
+  const r = clasificarCoincidencias(c, { proveedor: 'LOSA RODOLFO ERNESTO', numero: '1-961', monto: 5 })
+  assert.equal(r.exactas.length + r.probables.length, 0)
 })

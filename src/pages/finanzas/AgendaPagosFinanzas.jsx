@@ -11,6 +11,7 @@ import { listarAgendaCashFlow, listarAgendaCashFlowJonatan, cargarMaestros } fro
 import { armarAgendaCashFlow } from '../../lib/facturasUI'
 import { puedeAprobarFacturas } from '../../lib/permisos'
 import AgendaVista from '../facturas/AgendaVista'
+import useRefrescar from '../../lib/useRefrescar'
 
 export default function AgendaPagosFinanzas() {
   const { user, perfil } = useAuth()
@@ -24,14 +25,16 @@ export default function AgendaPagosFinanzas() {
   // Misma función de la base que usa Jonatan (resuelve el estado adentro): Administración no puede leer la tabla `facturas`,
   // y leyendo `movimientos` directo las facturas del módulo salían «Sin estado de Jonatan». Si todavía no se corrió
   // sql/facturas_agenda_cashflow_administracion.sql, se cae a la lectura de antes.
-  useEffect(() => {
+  const cargar = () => {
     const traer = listarAgendaCashFlowJonatan()
       .then(movimientos => ({ movimientos, facturasPorId: {} }))
       .catch(() => listarAgendaCashFlow())
     Promise.all([traer, cargarMaestros()])
-      .then(([d, m]) => { setDatos(d); setObras(m.obras) })
+      .then(([d, m]) => { setDatos(d); setObras(m.obras); setError('') })
       .catch(e => setError(e.message))
-  }, [])
+  }
+  useEffect(cargar, [])
+  useRefrescar(cargar)      // si Jonatan cambia un estado, se ve solo
 
   const filas = useMemo(() => (datos ? armarAgendaCashFlow(datos.movimientos, datos.facturasPorId, hoy) : []), [datos, hoy])
   // La ficha de la factura la abre solo quien aprueba.

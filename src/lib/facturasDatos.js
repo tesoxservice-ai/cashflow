@@ -135,11 +135,21 @@ export async function presupuestoDisponible(obraId, rubroId, periodo) {
 
 // ── Lado de Santiago (etapa 3): bandeja, revisión y decisión ────────────────────────────────────
 
-// Cuántas facturas esperan su decisión (para el globito del menú).
-export async function contarPendientes() {
+// Cambios y anulaciones pedidos (de cualquier estado) desde una fecha, para el centro de novedades.
+export async function listarSolicitudesDesde(desdeISO) {
+  const { data, error } = await supabase.from('solicitudes_cambio').select('id, factura_id, tipo, estado, pedida_en, resuelta_en, motivo').gte('pedida_en', desdeISO).order('pedida_en', { ascending: false })
+  if (error) return []      // si la base todavía no tiene las columnas de la etapa 4, las novedades se ven igual sin los cambios
+  return data ?? []
+}
+
+// Para el globito del menú: lo que espera la decisión de Santiago + lo que llegó desde su última visita a «Novedades de facturas»
+// (desdeISO; sin fecha, solo lo que espera decisión). Cada cosa se cuenta una sola vez.
+export async function contarPendientes(desdeISO = null) {
   const [a, b] = await Promise.all([
-    supabase.from('facturas').select('id', { count: 'exact', head: true }).eq('decision', 'pendiente_santiago').in('tipo', ['FC', 'OP', 'NC', 'ND']),
-    supabase.from('solicitudes_cambio').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente'),
+    supabase.from('facturas').select('id', { count: 'exact', head: true }).in('tipo', ['FC', 'OP', 'NC', 'ND'])
+      .or(desdeISO ? `decision.eq.pendiente_santiago,created_at.gt.${desdeISO}` : 'decision.eq.pendiente_santiago'),
+    supabase.from('solicitudes_cambio').select('id', { count: 'exact', head: true })
+      .or(desdeISO ? `estado.eq.pendiente,pedida_en.gt.${desdeISO}` : 'estado.eq.pendiente'),
   ])
   falla(a.error, 'No se pudieron contar las facturas pendientes')
   return (a.count ?? 0) + (b.error ? 0 : (b.count ?? 0))
