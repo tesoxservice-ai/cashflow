@@ -5,11 +5,16 @@
 // filas:   lo que devuelve armarAgendaCashFlow() (+ filas «extra» de Jonatan: facturas del módulo que todavía esperan a Santiago, con `decision`).
 // obras:   [{id, codigo}] para mostrar el código de obra.
 // abrir:   (factura_id) => void, o null si quien mira no puede abrir la ficha de la factura.
+// editar:  async (movimiento_id, { estado, fecha }) => void, o null si quien mira no puede cambiar estados y fechas. Si viene, tocar una fila abre
+//          un panel para cambiar el estado y la fecha de pago ahí mismo (con o sin factura del módulo detrás).
 
 import { useMemo, useState } from 'react'
 import { CARD, EstadoVacioPremium, fmtARS, fmtFecha, hoyISO } from '../directorio/utilsDirectorio'
 import { agruparAgenda } from '../../lib/facturasUI'
 import { Chip, ChipDecision, FORMA_TEXTO } from './componentes'
+
+// Las filas «extra» de Jonatan (factura del módulo que todavía no está en el Cash Flow) tienen id 'm-…' y no se editan acá.
+const esEditable = p => !p.decision && !String(p.id).startsWith('m-')
 
 const TONO_JONATAN = { 'Pendiente': 'amber', 'Pre Aprobada': 'sky', 'Aprobada': 'emerald', 'OP DIRECTA': 'sky' }
 const ESTADOS_JONATAN = ['Pendiente', 'Pre Aprobada', 'Aprobada', 'OP DIRECTA', 'Sin obra']
@@ -17,10 +22,23 @@ const PAGO = { pagado: ['Pagada', 'emerald'], vencido: ['Vencida sin pagar', 'ro
 const MOSTRAR = [['por_pagar', 'Por pagar'], ['pagadas', 'Pagadas'], ['todas', 'Todas']]
 
 // El interruptor «Incluir fechas pasadas» lo pone cada pantalla en su cabecera: se comparte por props.
-export default function AgendaVista({ filas, obras, abrir, verPasados }) {
+export default function AgendaVista({ filas, obras, abrir, editar, verPasados }) {
   const [mostrar, setMostrar] = useState('por_pagar')
   const [estado, setEstado] = useState('todos')        // 'todos' | estado de Jonatan | 'sin_dato'
+  const [abierta, setAbierta] = useState(null)     // id de la fila con el panel de edición abierto
+  const [borrador, setBorrador] = useState({ estado: '', fecha: '' })
+  const [guardando, setGuardando] = useState(false)
+  const [errorEdicion, setErrorEdicion] = useState('')
   const hoy = hoyISO()
+  const abrirPanel = p => { setAbierta(abierta === p.id ? null : p.id); setBorrador({ estado: p.estadoJonatan ?? '', fecha: p.fecha_pago }); setErrorEdicion('') }
+  const guardar = async p => {
+    const cambios = {}
+    if (borrador.estado && borrador.estado !== (p.estadoJonatan ?? '')) cambios.estado = borrador.estado
+    if (borrador.fecha && borrador.fecha !== p.fecha_pago) cambios.fecha = borrador.fecha
+    if (!cambios.estado && !cambios.fecha) { setAbierta(null); return }
+    setGuardando(true); setErrorEdicion('')
+    try { await editar(p.id, cambios); setAbierta(null) } catch (e) { setErrorEdicion(e.message) } finally { setGuardando(false) }
+  }
   const codigoObra = useMemo(() => Object.fromEntries((obras ?? []).map(o => [o.id, o.codigo])), [obras])
 
   // Lo que se ve según «Por pagar / Pagadas / Todas» y las fechas pasadas (los contadores de estado respetan eso).
@@ -67,9 +85,11 @@ export default function AgendaVista({ filas, obras, abrir, verPasados }) {
               <ul className="divide-y divide-slate-50">
                 {d.pagos.map(p => {
                   const [textoPago, tonoPago] = PAGO[p.estadoPago]
-                  const irA = p.factura_id && abrir ? () => abrir(p.factura_id) : undefined
+                  const puedeEditar = Boolean(editar) && esEditable(p)
+                  const irA = puedeEditar ? () => abrirPanel(p) : (p.factura_id && abrir ? () => abrir(p.factura_id) : undefined)
                   return (
-                    <li key={p.id} onClick={irA} className={`py-1.5 flex items-center justify-between gap-3 text-sm rounded px-1 ${irA ? 'cursor-pointer hover:bg-teal-50/40' : ''}`}>
+                    <li key={p.id} className="py-0.5">
+                    <div onClick={irA} className={`py-1 flex items-center justify-between gap-3 text-sm rounded px-1 ${irA ? 'cursor-pointer hover:bg-teal-50/40' : ''} ${abierta === p.id ? 'bg-teal-50/60' : ''}`}>
                       <span className="min-w-0 truncate">
                         <b className="font-medium text-slate-800">{p.proveedor}</b>
                         <span className="text-slate-400"> · {p.numero_factura ?? 's/n'}{p.obra_id && codigoObra[p.obra_id] ? ` · obra ${codigoObra[p.obra_id]}` : ''}{p.forma_pago ? ` · ${FORMA_TEXTO[p.forma_pago] ?? p.forma_pago}` : ''}</span>
@@ -79,6 +99,25 @@ export default function AgendaVista({ filas, obras, abrir, verPasados }) {
                         {p.decision ? <ChipDecision decision={p.decision} /> : <Chip tono={tonoPago}>{textoPago}</Chip>}
                         <span className="tabular-nums w-36 text-right">{fmtARS(p.importe)}</span>
                       </span>
+                    </div>
+                    {abierta === p.id && (
+                      <div className="mx-1 mt-1 mb-2 rounded-xl border border-teal-100 bg-white px-4 py-3 flex flex-wrap items-end gap-3">
+                        <label className="text-xs text-slate-500">Estado
+                          <select value={borrador.estado} onChange={e => setBorrador({ ...borrador, estado: e.target.value })} className="mt-1 block rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-800">
+                            {!borrador.estado && <option value="">Sin estado</option>}
+                            {[...ESTADOS_JONATAN, ...(p.estadoJonatan && !ESTADOS_JONATAN.includes(p.estadoJonatan) ? [p.estadoJonatan] : [])].map(e => <option key={e} value={e}>{e}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-xs text-slate-500">Fecha de pago
+                          <input type="date" value={borrador.fecha} disabled={p.estadoPago === 'pagado'} onChange={e => setBorrador({ ...borrador, fecha: e.target.value })} className="mt-1 block rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-800 disabled:bg-slate-50 disabled:text-slate-400" />
+                        </label>
+                        <button onClick={() => guardar(p)} disabled={guardando} className="px-4 py-1.5 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-60">{guardando ? 'Guardando…' : 'Guardar'}</button>
+                        <button onClick={() => setAbierta(null)} className="px-3 py-1.5 rounded-lg text-sm text-slate-500 hover:text-slate-800">Cancelar</button>
+                        {p.factura_id && abrir && <button onClick={() => abrir(p.factura_id)} className="ml-auto text-sm text-teal-700 hover:underline">Ver la ficha de la factura →</button>}
+                        {p.estadoPago === 'pagado' && <p className="basis-full text-xs text-slate-400">Ya está pagada: se puede cambiar el estado pero no la fecha.</p>}
+                        {errorEdicion && <p className="basis-full text-sm text-rose-700">{errorEdicion}</p>}
+                      </div>
+                    )}
                     </li>
                   )
                 })}

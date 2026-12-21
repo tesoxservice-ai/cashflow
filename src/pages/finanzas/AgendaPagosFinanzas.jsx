@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import SidebarFinanzas, { CLASE_SIDEBAR } from './components/SidebarFinanzas'
 import { TONOS, Icono, ICONOS, CargandoPremium, hoyISO } from '../directorio/utilsDirectorio'
-import { listarAgendaCashFlow, listarAgendaCashFlowJonatan, cargarMaestros } from '../../lib/facturasDatos'
+import { listarAgendaCashFlow, listarAgendaCashFlowJonatan, cargarMaestros, modificarDesdeAgenda } from '../../lib/facturasDatos'
 import { armarAgendaCashFlow } from '../../lib/facturasUI'
 import { puedeAprobarFacturas } from '../../lib/permisos'
 import AgendaVista from '../facturas/AgendaVista'
@@ -39,6 +39,8 @@ export default function AgendaPagosFinanzas() {
   const filas = useMemo(() => (datos ? armarAgendaCashFlow(datos.movimientos, datos.facturasPorId, hoy) : []), [datos, hoy])
   // La ficha de la factura la abre solo quien aprueba.
   const abrir = puedeAprobarFacturas(user) ? id => navigate(`/finanzas/facturas/${id}`) : null
+  // Santiago puede cambiar estados y fechas tocando la fila (igual que Jonatan); Administración solo mira.
+  const editar = puedeAprobarFacturas(user) ? async (movimientoId, cambios) => { await modificarDesdeAgenda(movimientoId, cambios); cargar() } : null
 
   return (
     <div className={`min-h-screen ${CLASE_SIDEBAR}`} style={{ backgroundColor: '#f0f7fa' }}>
@@ -57,7 +59,7 @@ export default function AgendaPagosFinanzas() {
 
         {error && <div className="bg-red-50 border border-red-100 text-red-700 text-sm rounded-xl px-4 py-3">{error}</div>}
         {!datos && !error && <CargandoPremium texto="Cargando la agenda…" />}
-        {datos && <AgendaVista filas={filas} obras={obras} abrir={abrir} verPasados={verPasados} />}
+        {datos && <AgendaVista filas={filas} obras={obras} abrir={abrir} editar={editar} verPasados={verPasados} />}
       </main>
     </div>
   )

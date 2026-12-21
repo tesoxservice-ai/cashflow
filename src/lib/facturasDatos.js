@@ -98,6 +98,14 @@ export async function cambiarEstadoJonatan(id, estado) {
   falla(error, 'No se pudo cambiar el estado')
 }
 
+// Agenda de pagos: cambia el estado y/o la fecha de pago de una fila tocándola (sql/facturas_agenda_editar.sql).
+// Sirve para filas del módulo y para las cargas viejas de la planilla. Devuelve cuántos movimientos cambiaron de fecha.
+export async function modificarDesdeAgenda(movimientoId, { estado = null, fecha = null } = {}) {
+  const { data, error } = await supabase.rpc('agenda_modificar', { p_movimiento_id: movimientoId, p_estado: estado, p_fecha: fecha })
+  falla(error, 'No se pudo guardar el cambio (si dice que no existe la función, falta correr el SQL de la agenda en Supabase)')
+  return data ?? 0
+}
+
 export async function actualizarObservaciones(id, observaciones) {
   const { error } = await supabase.from('facturas').update({ observaciones: observaciones || null }).eq('id', id)
   falla(error, 'No se pudieron guardar las observaciones')

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Armazon, AvisoError } from './componentes'
 import { CargandoPremium, hoyISO } from '../directorio/utilsDirectorio'
-import { listarTodo, listarAgendaCashFlowJonatan, cargarMaestros } from '../../lib/facturasDatos'
+import { listarTodo, listarAgendaCashFlowJonatan, cargarMaestros, modificarDesdeAgenda } from '../../lib/facturasDatos'
 import { armarAgendaCashFlow } from '../../lib/facturasUI'
 import AgendaVista from './AgendaVista'
 import useRefrescar from '../../lib/useRefrescar'
@@ -28,6 +28,8 @@ export default function AgendaPagos() {
   useEffect(cargar, [])
   useRefrescar(cargar)      // se actualiza sola al volver a la pestaña y cada minuto
 
+  const editar = async (movimientoId, cambios) => { await modificarDesdeAgenda(movimientoId, cambios); cargar() }
+
   const filas = useMemo(() => {
     if (!datos || !movimientos) return []
     const delCashFlow = armarAgendaCashFlow(movimientos, {}, hoy)
@@ -44,11 +46,11 @@ export default function AgendaPagos() {
   }, [datos, movimientos, hoy])
 
   return (
-    <Armazon titulo="Agenda de pagos" descripcion="Lo que hay para pagar, por semana y por día, con el estado de cada factura." icono="calendario"
+    <Armazon titulo="Agenda de pagos" descripcion="Lo que hay para pagar, por semana y por día. Tocá una fila para cambiar su estado o su fecha de pago." icono="calendario"
       acciones={<label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={verPasados} onChange={e => setVerPasados(e.target.checked)} />Incluir fechas pasadas</label>}>
       <AvisoError>{error}</AvisoError>
       {(!datos || !movimientos) && !error && <CargandoPremium />}
-      {datos && movimientos && <AgendaVista filas={filas} obras={obras} abrir={id => navigate(`/facturas/${id}`)} verPasados={verPasados} />}
+      {datos && movimientos && <AgendaVista filas={filas} obras={obras} abrir={id => navigate(`/facturas/${id}`)} editar={editar} verPasados={verPasados} />}
     </Armazon>
   )
 }
