@@ -110,10 +110,14 @@ export function lunesDe(iso) {
   return f.toISOString().slice(0, 10)
 }
 
-// pagos: [{fecha_pago, importe, ...}] → [{ semana, total, dias: [{ fecha, total, pagos: [...] }] }] ordenado por fecha.
+// pagos: [{fecha_pago, importe, ...}] → [{ semana, total, dias: [{ fecha, total, pagos: [...] }] }] ordenado por fecha y, dentro de cada día,
+// por proveedor en orden alfabético (así las facturas de un mismo proveedor quedan juntas), después por número de factura y por importe.
+const porProveedor = (a, b) => String(a.proveedor ?? '').localeCompare(String(b.proveedor ?? ''), 'es', { sensitivity: 'base', ignorePunctuation: true })
 export function agruparAgenda(pagos) {
   const semanas = new Map()
-  for (const p of [...pagos].sort((a, b) => a.fecha_pago.localeCompare(b.fecha_pago))) {
+  const orden = (a, b) => a.fecha_pago.localeCompare(b.fecha_pago) || porProveedor(a, b)
+    || String(a.numero_factura ?? '').localeCompare(String(b.numero_factura ?? ''), 'es', { numeric: true }) || Number(b.importe) - Number(a.importe)
+  for (const p of [...pagos].sort(orden)) {
     const s = lunesDe(p.fecha_pago)
     if (!semanas.has(s)) semanas.set(s, { semana: s, total: 0, dias: new Map() })
     const sem = semanas.get(s)

@@ -180,3 +180,16 @@ test('buscador de la agenda: proveedor, número, obra, estado e importe; sin imp
   assert.equal(q('bruno'), false)
   assert.equal(coincideBusqueda({ proveedor: 'Pinturería Ñandú', importe: 1 }, 'pintureria nandu'), true)
 })
+
+test('agenda: dentro de cada día, orden alfabético por proveedor (los del mismo proveedor quedan juntos)', () => {
+  const g = agruparAgenda([
+    { fecha_pago: '2026-12-10', proveedor: 'Zeta SA', numero_factura: '1-5', importe: 10 },
+    { fecha_pago: '2026-12-10', proveedor: 'álamo SRL', numero_factura: '1-9', importe: 20 },
+    { fecha_pago: '2026-12-10', proveedor: 'Bruno Debora', numero_factura: '2-3', importe: 30 },
+    { fecha_pago: '2026-12-10', proveedor: 'Álamo SRL', numero_factura: '1-10', importe: 40 },
+    { fecha_pago: '2026-12-09', proveedor: 'Zeta SA', numero_factura: '1-1', importe: 5 },
+  ])
+  assert.deepEqual(g[0].dias.map(d => d.fecha), ['2026-12-09', '2026-12-10'])
+  assert.deepEqual(g[0].dias[1].pagos.map(p => `${p.proveedor}|${p.numero_factura}`),
+    ['álamo SRL|1-9', 'Álamo SRL|1-10', 'Bruno Debora|2-3', 'Zeta SA|1-5'])
+})
