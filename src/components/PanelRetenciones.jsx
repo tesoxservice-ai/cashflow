@@ -14,12 +14,13 @@ import { useAuth } from '../context/AuthContext'
 import useCajaBase from '../lib/useCajaBase'
 import { puedeEditarPresupuestosEnFinanzas } from '../lib/permisos'
 import {
-  TIPOS as TODOS_LOS_TIPOS, GRUPOS as TODOS_LOS_GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo, tipoDeRetencion,
+  TIPOS as TODOS_LOS_TIPOS, GRUPOS as TODOS_LOS_GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo, tipoDeRetencion, simularRetenciones,
 } from '../lib/retencionesResumen'
 
 // SUSS no se calcula en esta pantalla (ni lo a favor, ni lo que se va a retener, ni lo que se debe).
 const TIPOS = TODOS_LOS_TIPOS.filter(t => t.clave !== 'suss')
 const GRUPOS = TODOS_LOS_GRUPOS.filter(g => g.clave !== 'suss')
+const finDeMes = mes => `${mes}-${String(new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate()).padStart(2, '0')}`
 const sinSuss = filas => (filas ?? []).map(m => (m._retenciones
   ? { ...m, _retenciones: { ...m._retenciones, retenciones: m._retenciones.retenciones.filter(it => tipoDeRetencion(it) !== 'suss') } }
   : m))
@@ -89,31 +90,41 @@ export default function PanelRetenciones() {
   const { saldos, fechaDato: fechaSaldos } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
   const proyeccion = useMemo(() => proyectarRetenciones(sinSuss(combinados)), [combinados])
   const hastaMes = hasta === 'hoy' ? '0000-00' : hasta
-  const porTipo = useMemo(() => resumenPorTipo(saldos, proyeccion.meses, hastaMes).filter(t => t.clave !== 'suss'), [saldos, proyeccion, hastaMes])
+  // Lo que se gasta cada mes en IVA e IIBB se descuenta desde el mes siguiente al del saldo cargado.
+  const desde = fechaSaldos ?? hoyISO()
+  const porTipo = useMemo(() => {
+    const sim = hasta === 'hoy' ? null : simularRetenciones(combinados, saldos, finDeMes(hasta), desde)
+    return resumenPorTipo(saldos, {}, null).filter(t => t.clave !== 'suss')
+      .map(t => ({ ...t, seSuma: sim?.[t.clave].seSuma ?? 0, seUsa: sim?.[t.clave].seUsa ?? 0, proyectado: sim?.[t.clave].total ?? t.hoy }))
+  }, [combinados, saldos, hasta, desde])
   const impuestos = useMemo(() => resumenImpuestos(porTipo, pagar), [porTipo, pagar])
 
   const totalHoy = porTipo.reduce((s, t) => s + t.hoy, 0)
   const totalProyectado = porTipo.reduce((s, t) => s + t.proyectado, 0)
   const hayDatoSaldos = Object.keys(saldos).length > 0
   const totalSuma = porTipo.reduce((s, t) => s + t.seSuma, 0)
+  const totalUsa = porTipo.reduce((s, t) => s + t.seUsa, 0)
   const totalIVA = porTipo.filter(t => t.clave === 'iva').reduce((s, t) => s + t.seSuma, 0)
   const hayDeudas = impuestos.some(g => g.debes > 0)
   const aPagar = impuestos.reduce((s, g) => s + Math.max(g.resultado, 0), 0)
   const sobra = impuestos.filter(g => g.debes > 0).reduce((s, g) => s + Math.max(-g.resultado, 0), 0)
   const etiquetaHasta = hasta === 'hoy' ? 'hoy' : `fin de ${fmtMes(hasta).toLowerCase()}`
 
-  // Mes por mes: lo que se retiene cada mes por impuesto y lo acumulado desde hoy.
+  // Mes por mes: lo que se retiene cada mes, lo que se gasta y lo que queda a favor.
   const filasMes = useMemo(() => {
-    let acumulado = 0
-    return Object.keys(proyeccion.meses).sort().map(mes => {
-      const t = proyeccion.meses[mes]
+    let usadoAntes = 0
+    return [...new Set([...Object.keys(proyeccion.meses), ...meses])].sort().map(mes => {
+      const t = proyeccion.meses[mes] ?? {}
+      const sim = Object.values(simularRetenciones(combinados, saldos, finDeMes(mes), desde))
+      const usado = sim.reduce((s, v) => s + v.seUsa, 0), queda = sim.reduce((s, v) => s + v.total, 0)
+      const usa = usado - usadoAntes
+      usadoAntes = usado
       const porGrupo = {}
       Object.entries(t).forEach(([tipo, monto]) => { const g = grupoDeTipo(tipo); porGrupo[g] = (porGrupo[g] ?? 0) + monto })
       const total = Object.values(t).reduce((s, v) => s + v, 0)
-      acumulado += total
-      return { mes, porGrupo, total, acumulado }
+      return { mes, porGrupo, total, usa, queda }
     })
-  }, [proyeccion])
+  }, [proyeccion, meses, combinados, saldos, desde])
   const clientes = useMemo(() => Object.entries(proyeccion.porCliente).sort((a, b) => b[1].total - a[1].total), [proyeccion])
 
   function empezarEdicion() {
@@ -248,19 +259,19 @@ export default function PanelRetenciones() {
       <div className={`${CARD} overflow-hidden`}>
         <div className="px-5 pt-4 pb-2">
           <p className="text-sm font-bold text-slate-900">Retenciones a favor, por tipo</p>
-          {hayDatoSaldos && <p className="text-xs text-slate-400 mt-0.5">Lo que tenemos hoy{fechaSaldos ? ` (al ${fmtFecha(fechaSaldos)})` : ''}, lo que se va a sumar con los cobros proyectados y cómo queda {etiquetaHasta}.</p>}
+          {hayDatoSaldos && <p className="text-xs text-slate-400 mt-0.5">Lo que tenemos hoy{fechaSaldos ? ` (al ${fmtFecha(fechaSaldos)})` : ''}, lo que se va a sumar con los cobros proyectados, lo que se gasta en IVA e Ingresos Brutos y cómo queda {etiquetaHasta}.</p>}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Retención</Th><Th derecha>A favor hoy</Th><Th derecha>Se suma</Th><Th derecha>Queda {etiquetaHasta}</Th></tr></thead>
+            <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Retención</Th><Th derecha>A favor hoy</Th><Th derecha>Se suma</Th><Th derecha>Se usa</Th><Th derecha>Queda {etiquetaHasta}</Th></tr></thead>
             <tbody>
               {porTipo.filter(t => t.hoy !== 0 || t.seSuma !== 0).map(t => (
                 <tr key={t.clave} className="border-b border-slate-100/80 last:border-0">
-                  <Td>{t.etiqueta}</Td><Td derecha>{fmtARS(t.hoy)}</Td><Td derecha>{fmtARS(t.seSuma)}</Td><Td derecha fuerte>{fmtARS(t.proyectado)}</Td>
+                  <Td>{t.etiqueta}</Td><Td derecha>{fmtARS(t.hoy)}</Td><Td derecha>{fmtARS(t.seSuma)}</Td><Td derecha>{t.seUsa ? `− ${fmtARS(t.seUsa)}` : '—'}</Td><Td derecha fuerte>{fmtARS(t.proyectado)}</Td>
                 </tr>
               ))}
-              {totalHoy === 0 && totalSuma === 0 && <tr><td colSpan={4} className="px-3.5 py-4 text-sm text-slate-400">No hay retenciones a favor cargadas ni proyectadas hasta esa fecha.</td></tr>}
-              <tr className="border-t border-slate-200 bg-slate-50/50"><Td fuerte>Total</Td><Td derecha fuerte>{fmtARS(totalHoy)}</Td><Td derecha fuerte>{fmtARS(totalSuma)}</Td><Td derecha fuerte>{fmtARS(totalProyectado)}</Td></tr>
+              {totalHoy === 0 && totalSuma === 0 && <tr><td colSpan={5} className="px-3.5 py-4 text-sm text-slate-400">No hay retenciones a favor cargadas ni proyectadas hasta esa fecha.</td></tr>}
+              <tr className="border-t border-slate-200 bg-slate-50/50"><Td fuerte>Total</Td><Td derecha fuerte>{fmtARS(totalHoy)}</Td><Td derecha fuerte>{fmtARS(totalSuma)}</Td><Td derecha fuerte>{totalUsa ? `− ${fmtARS(totalUsa)}` : '—'}</Td><Td derecha fuerte>{fmtARS(totalProyectado)}</Td></tr>
             </tbody>
           </table>
         </div>
@@ -292,17 +303,18 @@ export default function PanelRetenciones() {
       </div>
 
       <div className={`${CARD} overflow-hidden`}>
-        <div className="px-5 pt-4 pb-2"><p className="text-sm font-bold text-slate-900">Mes por mes: cuánto se retiene con los cobros proyectados</p></div>
+        <div className="px-5 pt-4 pb-2"><p className="text-sm font-bold text-slate-900">Mes por mes: cuánto se retiene, cuánto se usa y cuánto queda</p>
+          <p className="text-xs text-slate-400 mt-0.5">Se usa = impuesto promedio del mes (IVA $ 97 millones, IIBB $ 18 millones) menos el pago cargado en el Cash Flow con el nombre "IVA" o "Ingresos Brutos". Ganancias se usa al cierre del ejercicio.</p></div>
         {filasMes.length === 0 ? <p className="px-5 pb-4 text-sm text-slate-400">No hay cobros proyectados con retenciones.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Mes</Th>{GRUPOS.filter(g => g.clave !== 'otras').map(g => <Th key={g.clave} derecha>{g.clave === 'iibb' ? 'IIBB' : g.etiqueta}</Th>)}<Th derecha>Total del mes</Th><Th derecha>Acumulado desde hoy</Th></tr></thead>
+              <thead><tr className="border-b border-slate-100 bg-slate-50/70"><Th>Mes</Th>{GRUPOS.filter(g => g.clave !== 'otras').map(g => <Th key={g.clave} derecha>{g.clave === 'iibb' ? 'IIBB' : g.etiqueta}</Th>)}<Th derecha>Total del mes</Th><Th derecha>Se usa</Th><Th derecha>Queda a favor</Th></tr></thead>
               <tbody>
                 {filasMes.map(f => (
                   <tr key={f.mes} className="border-b border-slate-100/80 last:border-0">
                     <Td>{fmtMes(f.mes)}</Td>
                     {GRUPOS.filter(g => g.clave !== 'otras').map(g => <Td key={g.clave} derecha>{f.porGrupo[g.clave] ? fmtARS(f.porGrupo[g.clave]) : '—'}</Td>)}
-                    <Td derecha fuerte>{fmtARS(f.total)}</Td><Td derecha>{fmtARS(f.acumulado)}</Td>
+                    <Td derecha>{fmtARS(f.total)}</Td><Td derecha>{f.usa > 0 ? `− ${fmtARS(f.usa)}` : '—'}</Td><Td derecha fuerte>{fmtARS(f.queda)}</Td>
                   </tr>
                 ))}
               </tbody>

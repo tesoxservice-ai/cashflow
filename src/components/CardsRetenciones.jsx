@@ -4,7 +4,8 @@
 // Está pensada para que el Directorio lo vea de un vistazo sin entrar a otra pantalla; la pantalla completa sigue en la pestaña "Retenciones".
 //
 // - Hoy = lo que ya tenemos a favor (lo carga Finanzas desde las declaraciones juradas, tabla retenciones_saldos).
-// - A 30/60/90 días = ese saldo + lo que van a retener los cobros proyectados hasta esa fecha (estimado, ver lib/retencionesResumen.js).
+// - A 30/60/90 días = ese saldo + lo que van a retener los cobros proyectados hasta esa fecha − lo que se gasta en los vencimientos
+//   de IVA e IIBB (estimado, ver lib/retencionesResumen.js). Ganancias no se gasta: se usa al cierre del ejercicio.
 // - SUSS no se calcula.
 
 import { useState, useEffect, useMemo } from 'react'
@@ -41,7 +42,7 @@ export default function CardsRetenciones({ combinados }) {
   }, [])
 
   const { saldos, fechaDato } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
-  const horizontes = useMemo(() => retencionesPorHorizonte(combinados, saldos, hoy), [combinados, saldos, hoy])
+  const horizontes = useMemo(() => retencionesPorHorizonte(combinados, saldos, hoy, undefined, undefined, { desde: fechaDato }), [combinados, saldos, hoy, fechaDato])
   const hayDatoSaldos = Object.keys(saldos).length > 0
 
   if (filas === null) return null
@@ -53,7 +54,8 @@ export default function CardsRetenciones({ combinados }) {
 
   const subDe = (h, i) => {
     if (i === 0) return hayDatoSaldos ? `Según declaraciones juradas${fechaDato ? ` al ${fmtFecha(fechaDato)}` : ''}` : 'Todavía no cargadas'
-    return h.seSuma > 0 ? `${fmtARS(h.seSuma)} más con los cobros hasta el ${fmtFecha(h.fecha)}` : `Hasta el ${fmtFecha(h.fecha)}`
+    const partes = [h.seSuma > 0 && `+ ${fmtARS(h.seSuma)} que te retienen`, h.seUsa > 0 && `− ${fmtARS(h.seUsa)} que usás`].filter(Boolean)
+    return `${partes.length ? `${partes.join(' · ')} · ` : ''}al ${fmtFecha(h.fecha)}`
   }
 
   // Filas del detalle: IVA, Ganancias, Ingresos Brutos (con cada provincia al desplegar) y otras si hay.
@@ -98,7 +100,7 @@ export default function CardsRetenciones({ combinados }) {
           <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-bold text-slate-900">Retenciones a favor, por impuesto</p>
-              <p className="text-xs text-slate-400 mt-0.5">Lo que ya tenemos a favor, más lo que van a retener los clientes con los cobros proyectados. Es un estimado.</p>
+              <p className="text-xs text-slate-400 mt-0.5">Lo que ya tenemos a favor, más lo que van a retener los clientes, menos lo que se usa cada mes para pagar IVA e Ingresos Brutos. Es un estimado.</p>
             </div>
             <button type="button" onClick={() => setAbierto(false)} className="text-xs font-semibold text-slate-400 hover:text-slate-600 shrink-0">Cerrar</button>
           </div>

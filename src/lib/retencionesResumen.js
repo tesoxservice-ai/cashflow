@@ -69,41 +69,90 @@ const sumarDiasISO = (iso, n) => {
 }
 const redondear2 = n => Math.round((Number(n) || 0) * 100) / 100
 
+// ─── Cómo se van gastando las retenciones ────────────────────────────────────────────────────
+// IVA e Ingresos Brutos se liquidan todos los meses y ahí se gastan las retenciones. Ganancias no: se usa al cierre del ejercicio.
+// `impuesto` = promedio por mes de las declaraciones de 2026 (enero a noviembre). `pagoComo` = nombre del pago en el Cash Flow.
+export const IMPUESTOS_MENSUALES = [
+  { grupo: 'iibb', pagoComo: 'Ingresos Brutos', impuesto: 18000000, dia: 15 },
+  { grupo: 'iva', pagoComo: 'IVA', impuesto: 97000000, dia: 18 },
+]
+
+// Para cada vencimiento posterior al mes del saldo cargado: retenciones que se gastan = impuesto del mes − lo que se paga en
+// plata según el Cash Flow (si el pago se edita, esto cambia solo). `desde` = fecha del saldo; `hasta` = hasta qué día mirar.
+export function usosDeRetenciones(filas, desde, hasta) {
+  const pagos = (filas ?? []).filter(f => f.categoria === 'impuesto' && f.tipo === 'egreso' && f.estado_proyeccion !== 'no_cumple')
+  const usos = []
+  let [anio, mes] = desde.slice(0, 7).split('-').map(Number)
+  for (;;) {
+    mes += 1
+    if (mes > 12) { mes = 1; anio += 1 }
+    const clave = `${anio}-${String(mes).padStart(2, '0')}`
+    if (clave > hasta.slice(0, 7)) return usos
+    IMPUESTOS_MENSUALES.forEach(i => {
+      const fecha = `${clave}-${i.dia}`
+      if (fecha > hasta) return
+      const pago = redondear2(pagos.filter(p => p.proveedor_cliente === i.pagoComo && String(p.fecha_pago).slice(0, 7) === clave)
+        .reduce((s, p) => s + (Number(p.montoEfectivo ?? p.monto_neto ?? p.monto_bruto) || 0), 0))
+      usos.push({ fecha, grupo: i.grupo, pago, usa: Math.max(0, redondear2(i.impuesto - pago)) })
+    })
+  }
+}
+
+// Saldo de cada retención al día `limite`: lo que hay, más lo que retienen los cobros hasta ese día, menos lo que se gasta en
+// cada vencimiento (nunca queda por debajo de cero). `desde` = null para no descontar nada.
+export function simularRetenciones(filas, saldos, limite, desde = null, excluir = ['suss']) {
+  const tipos = TIPOS.filter(t => !excluir.includes(t.clave))
+  const res = Object.fromEntries(tipos.map(t => [t.clave, { hoy: Number(saldos?.[t.clave] ?? 0), seSuma: 0, seUsa: 0 }]))
+  const eventos = []
+  ;(filas ?? []).forEach(m => {
+    if (!m._retenciones || m.tipo !== 'ingreso' || !m.fecha_pago) return
+    const fecha = String(m.fecha_pago).slice(0, 10)
+    if (fecha > limite) return
+    m._retenciones.retenciones.forEach(it => {
+      const tipo = tipoDeRetencion(it)
+      if (res[tipo]) eventos.push({ fecha, orden: 0, tipo, monto: Number(it.monto) || 0 })
+    })
+  })
+  if (desde) usosDeRetenciones(filas, desde, limite).forEach(u => eventos.push({ ...u, orden: 1 }))
+  eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden)
+
+  const saldoDe = k => res[k].hoy + res[k].seSuma - res[k].seUsa
+  eventos.forEach(e => {
+    if (e.orden === 0) { res[e.tipo].seSuma += e.monto; return }
+    // Se gasta de las distintas provincias en proporción a lo que hay en cada una.
+    const claves = tipos.filter(t => t.grupo === e.grupo && saldoDe(t.clave) > 0).map(t => t.clave)
+    const disponible = claves.reduce((s, k) => s + saldoDe(k), 0)
+    const gasto = Math.min(e.usa, disponible)
+    if (!(gasto > 0)) return
+    const partes = claves.map(k => gasto * saldoDe(k) / disponible)
+    claves.forEach((k, i) => { res[k].seUsa += partes[i] })
+  })
+
+  Object.values(res).forEach(r => {
+    r.seSuma = redondear2(r.seSuma); r.seUsa = redondear2(r.seUsa); r.total = redondear2(r.hoy + r.seSuma - r.seUsa)
+  })
+  return res
+}
+
 // Retenciones a favor "hoy, a 30, 60 y 90 días" (para las cards del Directorio). Para cada horizonte:
 //   hoy     = lo que ya tenemos a favor (el saldo cargado desde las declaraciones juradas)
 //   seSuma  = lo que van a retener los cobros proyectados con fecha hasta ese día (los cobros atrasados que todavía no entraron cuentan: se van a retener igual)
-//   total   = hoy + seSuma
+//   seUsa   = lo que se gasta en los vencimientos de IVA e IIBB hasta ese día (solo si se pasa `uso` = { desde: fecha del saldo })
+//   total   = hoy + seSuma − seUsa
 // Con horizonte 0 no se suma nada: es solo lo que hay hoy. SUSS no se calcula (igual que en la pantalla de Retenciones).
 // `filas` = lo que devuelve combinarConProyeccion; `saldos` = { tipo: monto } (ordenarSaldos). Devuelve, por horizonte:
-//   { dias, fecha, tipos: [{ clave, etiqueta, grupo, hoy, seSuma, total }], porGrupo: { iva, ganancias, iibb, otras }, hoy, seSuma, total }
-export function retencionesPorHorizonte(filas, saldos, hoy, horizontes = [0, 30, 60, 90], excluir = ['suss']) {
-  const items = []
-  ;(filas ?? []).forEach(m => {
-    if (!m._retenciones || m.tipo !== 'ingreso' || !m.fecha_pago) return
-    m._retenciones.retenciones.forEach(it => {
-      const tipo = tipoDeRetencion(it)
-      if (excluir.includes(tipo)) return
-      items.push({ fecha: String(m.fecha_pago).slice(0, 10), tipo, monto: Number(it.monto) || 0 })
-    })
-  })
+//   { dias, fecha, tipos: [{ clave, etiqueta, grupo, hoy, seSuma, seUsa, total }], porGrupo: { iva, ganancias, iibb, otras }, hoy, seSuma, seUsa, total }
+export function retencionesPorHorizonte(filas, saldos, hoy, horizontes = [0, 30, 60, 90], excluir = ['suss'], uso = null) {
   const tiposValidos = TIPOS.filter(t => !excluir.includes(t.clave))
+  const desde = uso ? (uso.desde ?? hoy) : null
   return horizontes.map(dias => {
     const limite = sumarDiasISO(hoy, dias)
-    const suma = {}
-    if (dias > 0) items.forEach(i => { if (i.fecha <= limite) suma[i.tipo] = (suma[i.tipo] ?? 0) + i.monto })
-    const tipos = tiposValidos.map(t => {
-      const h = Number(saldos?.[t.clave] ?? 0)
-      const s = redondear2(suma[t.clave] ?? 0)
-      return { clave: t.clave, etiqueta: t.etiqueta, grupo: t.grupo, hoy: h, seSuma: s, total: redondear2(h + s) }
-    })
+    const sim = simularRetenciones(dias > 0 ? filas : [], saldos, limite, dias > 0 ? desde : null, excluir)
+    const tipos = tiposValidos.map(t => ({ clave: t.clave, etiqueta: t.etiqueta, grupo: t.grupo, ...sim[t.clave] }))
     const porGrupo = {}
     tipos.forEach(t => { porGrupo[t.grupo] = redondear2((porGrupo[t.grupo] ?? 0) + t.total) })
-    return {
-      dias, fecha: limite, tipos, porGrupo,
-      hoy: redondear2(tipos.reduce((s, t) => s + t.hoy, 0)),
-      seSuma: redondear2(tipos.reduce((s, t) => s + t.seSuma, 0)),
-      total: redondear2(tipos.reduce((s, t) => s + t.total, 0)),
-    }
+    const sumaDe = campo => redondear2(tipos.reduce((s, t) => s + t[campo], 0))
+    return { dias, fecha: limite, tipos, porGrupo, hoy: sumaDe('hoy'), seSuma: sumaDe('seSuma'), seUsa: sumaDe('seUsa'), total: sumaDe('total') }
   })
 }
 

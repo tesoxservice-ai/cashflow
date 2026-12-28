@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, retencionesPorHorizonte, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
+  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, retencionesPorHorizonte, usosDeRetenciones, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
 } from './retencionesResumen.js'
 import { PERFILES_RETENCION } from './retencionesClientes.js'
 import { combinarConProyeccion } from './proyeccionPresupuesto.js'
@@ -149,4 +149,26 @@ test('retencionesPorHorizonte: la suma de los tipos coincide con el total y sin 
   assert.equal(h30.total, 15)
   assert.equal(h30.tipos.reduce((s, t) => s + t.total, 0), h30.total)
   assert.equal(h30.porGrupo.iibb, 15)
+})
+
+// ── cómo se gastan ──
+const pagoImp = (nombre, fecha, monto, extra = {}) => ({ categoria: 'impuesto', tipo: 'egreso', proveedor_cliente: nombre, fecha_pago: fecha, monto_bruto: monto, estado_proyeccion: 'normal', ...extra })
+
+test('retenciones usadas: desde el mes siguiente al del saldo, impuesto del mes menos lo que se paga en plata', () => {
+  const usos = usosDeRetenciones([pagoImp('IVA', '2027-01-18', 44 * M), pagoImp('Ingresos Brutos', '2027-01-15', 2 * M), pagoImp('IVA', '2027-02-18', 200 * M), pagoImp('IVA', '2027-03-18', 44 * M, { estado_proyeccion: 'no_cumple' })], '2026-12-14', '2027-03-31')
+  assert.deepEqual(usos.map(u => [u.fecha, u.usa / M]), [['2027-01-15', 16], ['2027-01-18', 53], ['2027-02-15', 18], ['2027-02-18', 0], ['2027-03-15', 18], ['2027-03-18', 97]])
+  assert.equal(usosDeRetenciones([], '2026-12-14', '2027-01-14').length, 0)
+})
+
+test('retenciones usadas: IVA e IIBB bajan, Ganancias no, nunca queda negativo y el pago cargado cambia el resultado', () => {
+  const saldos = { iva: 0, ganancias: 146 * M, iibb_sf: 73 * M, iibb_caba: 24 * M }
+  const conUso = filas => retencionesPorHorizonte(filas, saldos, '2026-12-28', [0, 30], ['suss'], { desde: '2026-12-14' })
+  const [hoy, a30] = conUso([])
+  assert.equal(hoy.total, 243 * M)                       // "hoy" es el saldo cargado, sin descontar nada
+  assert.equal(a30.porGrupo.ganancias, 146 * M)
+  assert.equal(a30.porGrupo.iva, 0)                      // no hay de dónde gastar: queda en cero, no en negativo
+  assert.equal(a30.porGrupo.iibb, 79 * M)                // 97 − 18
+  assert.equal(a30.total, a30.hoy + a30.seSuma - a30.seUsa)
+  const [, pagando] = conUso([pagoImp('Ingresos Brutos', '2027-01-15', 10 * M)])
+  assert.equal(pagando.porGrupo.iibb, 89 * M)            // si se paga más en plata, se gastan menos retenciones
 })
