@@ -30,7 +30,7 @@ test('el total proyectado no cambia: solo cambia el día en que sale cada línea
   assert.equal(total(filas), montos.reduce((s, m) => s + centavos(m), 0))
 })
 
-test('ningún día pasa del tope: $ 60 M los miércoles y $ 5 M los otros días hábiles; sábado y domingo, nada', () => {
+test('ningún día pasa del tope: $ 40 M los miércoles y $ 8 M los otros días hábiles; sábado y domingo, nada', () => {
   const montos = Array.from({ length: 30 }, (_, i) => (i % 5 === 0 ? 4 : i % 3 === 0 ? 25 : 12) * M + i * 1000)
   const dias = porDia(calcular(presDe(montos)))
   Object.entries(dias).forEach(([f, c]) => {
@@ -45,14 +45,14 @@ test('las líneas que caben se acomodan enteras (sin partirse) y los miércoles 
   assert.equal(filas.length, 12)                       // ninguna se partió
   assert.ok(filas.every(f => f.partes === undefined))
   const dias = porDia(filas)
-  assert.equal(dias['2026-11-04'], centavos(3 * 20 * M)) // 3 líneas de 20 = 60
-  assert.equal(dias['2026-11-11'], centavos(3 * 20 * M))
+  assert.equal(dias['2026-11-04'], centavos(2 * 20 * M)) // 2 líneas de 20 = 40
+  assert.equal(dias['2026-11-11'], centavos(2 * 20 * M))
 })
 
 test('las facturas ya cargadas ocupan lugar y no se mueven: el proyectado completa solo lo que falta', () => {
-  const movs = [factura('f1', '2026-11-04', 40 * M)]
+  const movs = [factura('f1', '2026-11-04', 20 * M)]
   const dias = porDia(calcular(presDe(Array(6).fill(10 * M)), movs))
-  assert.equal(dias['2026-11-04'], centavos(20 * M)) // 40 de factura + 20 de proyectado = 60
+  assert.equal(dias['2026-11-04'], centavos(20 * M)) // 20 de factura + 20 de proyectado = 40
 })
 
 test('una factura que ya pasa del tope deja ese día sin proyectado y el proyectado sigue en otros días', () => {
@@ -66,11 +66,11 @@ test('una factura que ya pasa del tope deja ese día sin proyectado y el proyect
 test('una factura "no cumple" o ejecutada se cuenta bien: ejecutada pesa por su neto, no cumple no ocupa lugar', () => {
   const movs = [
     factura('f1', '2026-11-04', 40 * M, { estado_proyeccion: 'no_cumple' }),
-    factura('f2', '2026-11-11', 50 * M, { estado: 'ejecutado', monto_neto: 30 * M }),
+    factura('f2', '2026-11-11', 50 * M, { estado: 'ejecutado', monto_neto: 10 * M }),
   ]
   const dias = porDia(calcular(presDe(Array(12).fill(10 * M)), movs))
-  assert.equal(dias['2026-11-04'], centavos(60 * M)) // la "no cumple" no ocupa
-  assert.equal(dias['2026-11-11'], centavos(30 * M)) // 60 - 30 de neto
+  assert.equal(dias['2026-11-04'], centavos(40 * M)) // la "no cumple" no ocupa
+  assert.equal(dias['2026-11-11'], centavos(30 * M)) // 40 - 10 de neto
 })
 
 test('el pago es a 30 días: octubre no sale antes de noviembre y noviembre no sale antes de diciembre', () => {
@@ -86,7 +86,7 @@ test('nunca se proyecta un pago en el pasado ni hoy', () => {
 })
 
 test('los períodos más viejos se pagan primero (llegan antes que los nuevos)', () => {
-  const pres = [{ obra_id: 'o1', rubro_id: 'r1', periodo: '2026-11-01', monto: 50 * M }, { obra_id: 'o2', rubro_id: 'r1', periodo: '2026-10-01', monto: 50 * M }]
+  const pres = [{ obra_id: 'o1', rubro_id: 'r1', periodo: '2026-11-01', monto: 30 * M }, { obra_id: 'o2', rubro_id: 'r1', periodo: '2026-10-01', monto: 30 * M }]
   const filas = calcular(pres)
   const oct = filas.find(f => f.periodo === '2026-10-01')
   const nov = filas.find(f => f.periodo === '2026-11-01')
@@ -120,19 +120,19 @@ test('la fecha que Finanzas pone a mano manda: esa línea queda fija y el resto 
   const filas = calcular(pres, [], fechas)
   assert.equal(filas.find(f => f.obra_id === 'o1').fechaPago, '2026-11-04')
   assert.equal(filas.find(f => f.obra_id === 'o2').fechaPago, '2026-11-04')
-  assert.equal(porDia(filas)['2026-11-04'], centavos(60 * M)) // 2 fijas (20) + 4 automáticas (40) = 60
+  assert.equal(porDia(filas)['2026-11-04'], centavos(40 * M)) // 2 fijas (20) + 2 automáticas (20) = 40
   assert.equal(total(filas), centavos(80 * M))
 })
 
 test('lo que Finanzas pone a mano TAMBIÉN respeta el tope: lo que no entra pasa en cadena al siguiente día con lugar', () => {
-  const pres = presDe(Array(5).fill(30 * M))
+  const pres = presDe(Array(5).fill(20 * M))
   const fechas = ['o1', 'o2', 'o3', 'o4', 'o5'].map(o => ({ obra_id: o, rubro_id: 'r1', periodo: '2026-10-01', fecha_estimada: '2026-11-11', cerrado: false }))
   const filas = calcular(pres, [], fechas)
   const dias = porDia(filas)
-  assert.equal(dias['2026-11-11'], centavos(60 * M)) // entran 2 de 30 = 60, no más
-  assert.equal(dias['2026-11-18'], centavos(60 * M)) // las 2 siguientes, el miércoles siguiente
-  assert.equal(dias['2026-11-25'], centavos(30 * M)) // la última, el otro miércoles
-  assert.equal(total(filas), centavos(150 * M))
+  assert.equal(dias['2026-11-11'], centavos(40 * M)) // entran 2 de 20 = 40, no más
+  assert.equal(dias['2026-11-18'], centavos(40 * M)) // las 2 siguientes, el miércoles siguiente
+  assert.equal(dias['2026-11-25'], centavos(20 * M)) // la última, el otro miércoles
+  assert.equal(total(filas), centavos(100 * M))
 })
 
 test('lo que Finanzas pone a mano tiene prioridad sobre lo automático en ese día', () => {
@@ -151,12 +151,12 @@ test('los días chicos (lunes, martes, jueves, viernes) admiten hasta $ 8 M', ()
 })
 
 test('mover gasto a un miércoles lleno: lo automático de ese día se corre y el día queda en el tope', () => {
-  const pres = presDe(Array(12).fill(10 * M)) // 120 M: llenan 2 miércoles
+  const pres = presDe(Array(12).fill(10 * M)) // 120 M: llenan 3 miércoles
   const sin = calcular(pres)
   const fechas = [{ obra_id: 'o12', rubro_id: 'r1', periodo: '2026-10-01', fecha_estimada: '2026-11-04', cerrado: false }]
   const con = calcular(pres, [], fechas)
-  assert.equal(porDia(con)['2026-11-04'], centavos(60 * M))
-  assert.equal(porDia(sin)['2026-11-04'], centavos(60 * M))
+  assert.equal(porDia(con)['2026-11-04'], centavos(TOPE_MIE))
+  assert.equal(porDia(sin)['2026-11-04'], centavos(TOPE_MIE))
   assert.equal(con.find(f => f.obra_id === 'o12').fechaPago, '2026-11-04')
   assert.equal(total(con), total(sin))
 })

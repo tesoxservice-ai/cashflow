@@ -203,7 +203,7 @@ const DIVIDIR_EN_MIERCOLES = new Map([
 // `activa: false` vuelve al reparto anterior (cada línea entera en un miércoles y 55% / 45% miércoles / jueves).
 export const NIVELACION_DIARIA = {
   activa: true,
-  topeMiercoles: 60_000_000,
+  topeMiercoles: 40_000_000,
   topeOtroDia: 8_000_000,
 }
 
