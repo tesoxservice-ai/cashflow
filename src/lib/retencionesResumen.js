@@ -70,8 +70,10 @@ const sumarDiasISO = (iso, n) => {
 const redondear2 = n => Math.round((Number(n) || 0) * 100) / 100
 
 // ─── Cómo se van gastando las retenciones ────────────────────────────────────────────────────
-// IVA e Ingresos Brutos se liquidan todos los meses y ahí se gastan las retenciones. Ganancias no: se usa al cierre del ejercicio.
+// IVA e Ingresos Brutos se liquidan todos los meses y ahí se gastan las retenciones. Ganancias se usa una vez por año: al cerrar el
+// ejercicio (31/12) todo lo retenido queda aplicado al impuesto de ese año y se vuelve a empezar de cero.
 // `impuesto` = promedio por mes de las declaraciones de 2026 (enero a noviembre). `pagoComo` = nombre del pago en el Cash Flow.
+export const CIERRE_GANANCIAS = '12-31'
 export const IMPUESTOS_MENSUALES = [
   { grupo: 'iibb', pagoComo: 'Ingresos Brutos', impuesto: 18000000, dia: 15 },
   { grupo: 'iva', pagoComo: 'IVA', impuesto: 97000000, dia: 18 },
@@ -99,7 +101,7 @@ export function usosDeRetenciones(filas, desde, hasta) {
 }
 
 // Saldo de cada retención al día `limite`: lo que hay, más lo que retienen los cobros hasta ese día, menos lo que se gasta en
-// cada vencimiento (nunca queda por debajo de cero). `desde` = null para no descontar nada.
+// cada vencimiento de IVA e IIBB y en el cierre del ejercicio de Ganancias (nunca queda por debajo de cero). `desde` = null para no descontar nada.
 export function simularRetenciones(filas, saldos, limite, desde = null, excluir = ['suss']) {
   const tipos = TIPOS.filter(t => !excluir.includes(t.clave))
   const res = Object.fromEntries(tipos.map(t => [t.clave, { hoy: Number(saldos?.[t.clave] ?? 0), seSuma: 0, seUsa: 0 }]))
@@ -113,7 +115,13 @@ export function simularRetenciones(filas, saldos, limite, desde = null, excluir 
       if (res[tipo]) eventos.push({ fecha, orden: 0, tipo, monto: Number(it.monto) || 0 })
     })
   })
-  if (desde) usosDeRetenciones(filas, desde, limite).forEach(u => eventos.push({ ...u, orden: 1 }))
+  if (desde) {
+    usosDeRetenciones(filas, desde, limite).forEach(u => eventos.push({ ...u, orden: 1 }))
+    for (let anio = Number(desde.slice(0, 4)); anio <= Number(limite.slice(0, 4)); anio++) {
+      const fecha = `${anio}-${CIERRE_GANANCIAS}`
+      if (fecha >= desde && fecha <= limite) eventos.push({ fecha, orden: 1, grupo: 'ganancias', cierre: fecha })
+    }
+  }
   eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden)
 
   const saldoDe = k => res[k].hoy + res[k].seSuma - res[k].seUsa
@@ -122,7 +130,11 @@ export function simularRetenciones(filas, saldos, limite, desde = null, excluir 
     // Se gasta de las distintas provincias en proporción a lo que hay en cada una.
     const claves = tipos.filter(t => t.grupo === e.grupo && saldoDe(t.clave) > 0).map(t => t.clave)
     const disponible = claves.reduce((s, k) => s + saldoDe(k), 0)
-    const gasto = Math.min(e.usa, disponible)
+    // Ganancias: todo lo retenido hasta el cierre (el saldo cargado más los cobros hasta el 31/12) que no se haya usado ya.
+    const pedido = e.cierre
+      ? res.ganancias.hoy - res.ganancias.seUsa + eventos.reduce((s, x) => s + (x.tipo === 'ganancias' && x.fecha <= e.cierre ? x.monto : 0), 0)
+      : e.usa
+    const gasto = Math.min(pedido, disponible)
     if (!(gasto > 0)) return
     const partes = claves.map(k => gasto * saldoDe(k) / disponible)
     claves.forEach((k, i) => { res[k].seUsa += partes[i] })
@@ -134,10 +146,20 @@ export function simularRetenciones(filas, saldos, limite, desde = null, excluir 
   return res
 }
 
+// Un saldo de Ganancias cargado antes de un cierre que ya pasó quedó aplicado a ese ejercicio: ya no está disponible.
+// `filas` = las de retenciones_saldos.
+export function saldosVigentes(filas, hoy) {
+  return (filas ?? []).map(f => {
+    if (f.clave !== 'saldo:ganancias' || !f.fecha) return f
+    const cierre = `${String(f.fecha).slice(0, 4)}-${CIERRE_GANANCIAS}`
+    return f.fecha < cierre && hoy >= cierre ? { ...f, monto: 0 } : f
+  })
+}
+
 // Retenciones a favor "hoy, a 30, 60 y 90 días" (para las cards del Directorio). Para cada horizonte:
 //   hoy     = lo que ya tenemos a favor (el saldo cargado desde las declaraciones juradas)
 //   seSuma  = lo que van a retener los cobros proyectados con fecha hasta ese día (los cobros atrasados que todavía no entraron cuentan: se van a retener igual)
-//   seUsa   = lo que se gasta en los vencimientos de IVA e IIBB hasta ese día (solo si se pasa `uso` = { desde: fecha del saldo })
+//   seUsa   = lo que se gasta en los vencimientos de IVA e IIBB (y en el cierre de Ganancias) hasta ese día (solo si se pasa `uso` = { desde: fecha del saldo })
 //   total   = hoy + seSuma − seUsa
 // Con horizonte 0 no se suma nada: es solo lo que hay hoy. SUSS no se calcula (igual que en la pantalla de Retenciones).
 // `filas` = lo que devuelve combinarConProyeccion; `saldos` = { tipo: monto } (ordenarSaldos). Devuelve, por horizonte:

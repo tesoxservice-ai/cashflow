@@ -5,12 +5,12 @@
 //
 // - Hoy = lo que ya tenemos a favor (lo carga Finanzas desde las declaraciones juradas, tabla retenciones_saldos).
 // - A 30/60/90 días = ese saldo + lo que van a retener los cobros proyectados hasta esa fecha − lo que se gasta en los vencimientos
-//   de IVA e IIBB (estimado, ver lib/retencionesResumen.js). Ganancias no se gasta: se usa al cierre del ejercicio.
+//   de IVA e IIBB (estimado, ver lib/retencionesResumen.js). Ganancias queda en cero al cierre del ejercicio (31/12).
 // - SUSS no se calcula.
 
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../supabaseClient'
-import { ordenarSaldos, retencionesPorHorizonte } from '../lib/retencionesResumen'
+import { ordenarSaldos, retencionesPorHorizonte, saldosVigentes } from '../lib/retencionesResumen'
 import { CARD, TONOS, ico, fmtARS, fmtFecha, hoyISO } from '../pages/directorio/utilsDirectorio'
 
 const CARDS = [
@@ -41,7 +41,7 @@ export default function CardsRetenciones({ combinados }) {
     return () => { vivo = false }
   }, [])
 
-  const { saldos, fechaDato } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
+  const { saldos, fechaDato } = useMemo(() => ordenarSaldos(saldosVigentes(filas, hoy).filter(f => String(f.clave).startsWith('saldo:'))), [filas, hoy])
   const horizontes = useMemo(() => retencionesPorHorizonte(combinados, saldos, hoy, undefined, undefined, { desde: fechaDato }), [combinados, saldos, hoy, fechaDato])
   const hayDatoSaldos = Object.keys(saldos).length > 0
 

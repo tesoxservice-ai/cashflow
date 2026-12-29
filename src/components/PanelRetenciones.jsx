@@ -14,7 +14,7 @@ import { useAuth } from '../context/AuthContext'
 import useCajaBase from '../lib/useCajaBase'
 import { puedeEditarPresupuestosEnFinanzas } from '../lib/permisos'
 import {
-  TIPOS as TODOS_LOS_TIPOS, GRUPOS as TODOS_LOS_GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo, tipoDeRetencion, simularRetenciones,
+  TIPOS as TODOS_LOS_TIPOS, GRUPOS as TODOS_LOS_GRUPOS, proyectarRetenciones, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo, tipoDeRetencion, simularRetenciones, saldosVigentes,
 } from '../lib/retencionesResumen'
 
 // SUSS no se calcula en esta pantalla (ni lo a favor, ni lo que se va a retener, ni lo que se debe).
@@ -87,7 +87,7 @@ export default function PanelRetenciones() {
 
   // Lo que se debe (pagar:*) y lo que ya tenemos a favor (saldo:*) se leen por separado, cada uno con la fecha de su dato.
   const { pagar, fechaDato: fechaDeudas } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('pagar:'))), [filas])
-  const { saldos, fechaDato: fechaSaldos } = useMemo(() => ordenarSaldos((filas ?? []).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
+  const { saldos, fechaDato: fechaSaldos } = useMemo(() => ordenarSaldos(saldosVigentes(filas, hoyISO()).filter(f => String(f.clave).startsWith('saldo:'))), [filas])
   const proyeccion = useMemo(() => proyectarRetenciones(sinSuss(combinados)), [combinados])
   const hastaMes = hasta === 'hoy' ? '0000-00' : hasta
   // Lo que se gasta cada mes en IVA e IIBB se descuenta desde el mes siguiente al del saldo cargado.
@@ -259,7 +259,7 @@ export default function PanelRetenciones() {
       <div className={`${CARD} overflow-hidden`}>
         <div className="px-5 pt-4 pb-2">
           <p className="text-sm font-bold text-slate-900">Retenciones a favor, por tipo</p>
-          {hayDatoSaldos && <p className="text-xs text-slate-400 mt-0.5">Lo que tenemos hoy{fechaSaldos ? ` (al ${fmtFecha(fechaSaldos)})` : ''}, lo que se va a sumar con los cobros proyectados, lo que se gasta en IVA e Ingresos Brutos y cómo queda {etiquetaHasta}.</p>}
+          {hayDatoSaldos && <p className="text-xs text-slate-400 mt-0.5">Lo que tenemos hoy{fechaSaldos ? ` (al ${fmtFecha(fechaSaldos)})` : ''}, lo que se va a sumar con los cobros proyectados, lo que se gasta en impuestos y cómo queda {etiquetaHasta}.</p>}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -304,7 +304,7 @@ export default function PanelRetenciones() {
 
       <div className={`${CARD} overflow-hidden`}>
         <div className="px-5 pt-4 pb-2"><p className="text-sm font-bold text-slate-900">Mes por mes: cuánto se retiene, cuánto se usa y cuánto queda</p>
-          <p className="text-xs text-slate-400 mt-0.5">Se usa = impuesto promedio del mes (IVA $ 97 millones, IIBB $ 18 millones) menos el pago cargado en el Cash Flow con el nombre "IVA" o "Ingresos Brutos". Ganancias se usa al cierre del ejercicio.</p></div>
+          <p className="text-xs text-slate-400 mt-0.5">Se usa = impuesto promedio del mes (IVA $ 97 millones, IIBB $ 18 millones) menos el pago cargado en el Cash Flow con el nombre "IVA" o "Ingresos Brutos". Ganancias se usa entero al cierre del ejercicio (31/12) y desde ahí vuelve a empezar de cero.</p></div>
         {filasMes.length === 0 ? <p className="px-5 pb-4 text-sm text-slate-400">No hay cobros proyectados con retenciones.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full">

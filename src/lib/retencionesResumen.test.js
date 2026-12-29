@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, retencionesPorHorizonte, usosDeRetenciones, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
+  TIPOS, GRUPOS, tipoDeRetencion, proyectarRetenciones, retencionesPorHorizonte, usosDeRetenciones, simularRetenciones, saldosVigentes, sumaHastaMes, resumenPorTipo, resumenImpuestos, ordenarSaldos, proximosMeses, grupoDeTipo,
 } from './retencionesResumen.js'
 import { PERFILES_RETENCION } from './retencionesClientes.js'
 import { combinarConProyeccion } from './proyeccionPresupuesto.js'
@@ -160,15 +160,33 @@ test('retenciones usadas: desde el mes siguiente al del saldo, impuesto del mes 
   assert.equal(usosDeRetenciones([], '2026-12-14', '2027-01-14').length, 0)
 })
 
-test('retenciones usadas: IVA e IIBB bajan, Ganancias no, nunca queda negativo y el pago cargado cambia el resultado', () => {
+test('retenciones usadas: IVA e IIBB bajan, Ganancias se cierra el 31/12, nunca queda negativo y el pago cargado cambia el resultado', () => {
   const saldos = { iva: 0, ganancias: 146 * M, iibb_sf: 73 * M, iibb_caba: 24 * M }
   const conUso = filas => retencionesPorHorizonte(filas, saldos, '2026-12-28', [0, 30], ['suss'], { desde: '2026-12-14' })
   const [hoy, a30] = conUso([])
   assert.equal(hoy.total, 243 * M)                       // "hoy" es el saldo cargado, sin descontar nada
-  assert.equal(a30.porGrupo.ganancias, 146 * M)
+  assert.equal(a30.porGrupo.ganancias, 0)                // a 30 días ya pasó el cierre del 31/12
   assert.equal(a30.porGrupo.iva, 0)                      // no hay de dónde gastar: queda en cero, no en negativo
   assert.equal(a30.porGrupo.iibb, 79 * M)                // 97 − 18
   assert.equal(a30.total, a30.hoy + a30.seSuma - a30.seUsa)
   const [, pagando] = conUso([pagoImp('Ingresos Brutos', '2027-01-15', 10 * M)])
   assert.equal(pagando.porGrupo.iibb, 89 * M)            // si se paga más en plata, se gastan menos retenciones
+})
+
+test('retenciones usadas: Ganancias queda en cero al cierre del 31/12 y arranca de nuevo con lo del año siguiente', () => {
+  const filas = [cobro('2026-12-31', [ret('ganancias', 'Ganancias', 4 * M)]), cobro('2027-02-10', [ret('ganancias', 'Ganancias', 12 * M)])]
+  const saldo = { ganancias: 146 * M }
+  const al = limite => simularRetenciones(filas, saldo, limite, '2026-12-14').ganancias
+  assert.equal(al('2026-12-30').total, 146 * M)
+  assert.equal(al('2026-12-31').seUsa, 150 * M)            // 146 cargados + 4 retenidos hasta el cierre
+  assert.equal(al('2026-12-31').total, 0)
+  assert.equal(al('2027-05-31').total, 12 * M)
+  assert.equal(al('2027-12-31').total, 0)
+})
+
+test('saldosVigentes: el saldo de Ganancias cargado antes del cierre deja de estar disponible cuando pasa el 31/12', () => {
+  const filas = [{ clave: 'saldo:ganancias', monto: 146, fecha: '2026-12-14' }, { clave: 'saldo:iibb_sf', monto: 73, fecha: '2026-12-14' }]
+  assert.deepEqual(saldosVigentes(filas, '2026-12-30').map(f => f.monto), [146, 73])
+  assert.deepEqual(saldosVigentes(filas, '2027-01-02').map(f => f.monto), [0, 73])
+  assert.deepEqual(saldosVigentes([{ clave: 'saldo:ganancias', monto: 9, fecha: '2027-01-02' }], '2027-03-01').map(f => f.monto), [9])
 })
