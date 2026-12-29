@@ -41,7 +41,7 @@ test('proyectarRetenciones junta por mes y por tipo lo que van a retener las ven
   assert.equal(p.ventas, 3)
   assert.deepEqual(Object.keys(p.meses).sort(), ['2026-12', '2027-01'])
   assert.equal(p.meses['2026-12'].iva, 33.6 * M)        // 2 ventas de NEC x 16,8
-  assert.equal(p.meses['2026-12'].ganancias, 4 * M)     // 2 x 2
+  assert.equal(p.meses['2026-12'].ganancias, 6 * M)     // 2 x 3
   assert.equal(p.meses['2027-01'].iibb_sf, 5.445 * M)   // Teledifusora: 4,5% de 121
   assert.equal(p.meses['2027-01'].iva, undefined)       // Teledifusora no retiene IVA
   const total = Object.values(p.meses).flatMap(t => Object.values(t)).reduce((s, v) => s + v, 0)

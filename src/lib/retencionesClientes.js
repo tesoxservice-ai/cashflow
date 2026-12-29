@@ -21,9 +21,9 @@ export const TASAS_BANCO = [
   { clave: 'iibb_banco', etiqueta: 'IIBB banco', base: 'acreditado', tasa: 0.03 },
   { clave: 'ley25413', etiqueta: 'Ley 25413', base: 'acreditado', tasa: 0.006 },
 ]
-// Clientes sin perfil propio: las dos retenciones generales de siempre (Ganancias 2% y SUSS 2% del total).
+// Clientes sin perfil propio: las dos retenciones generales de siempre (Ganancias 3% y SUSS 2% del total).
 export const PERFIL_GENERAL = { clave: 'general', nombre: 'Cliente sin perfil', patron: null, obras: [], retenciones: [
-  { clave: 'ganancias', etiqueta: 'Retención Ganancias', base: 'total', tasa: 0.02 },
+  { clave: 'ganancias', etiqueta: 'Retención Ganancias', base: 'total', tasa: 0.03 },
   { clave: 'suss', etiqueta: 'Retención SUSS', base: 'total', tasa: 0.02 },
 ] }
 export const BASES_RETENCION = {
@@ -31,7 +31,7 @@ export const BASES_RETENCION = {
 }
 
 // base: 'neto' (sin IVA) | 'iva' (el IVA de la factura) | 'total' (con IVA)
-const GAN = { clave: 'ganancias', etiqueta: 'Retención Ganancias', base: 'neto', tasa: 0.02 }
+const GAN = { clave: 'ganancias', etiqueta: 'Retención Ganancias', base: 'neto', tasa: 0.03 } // 3% según Finanzas (29/12/2026)
 const CABA = { clave: 'iibb_caba', etiqueta: 'Retención IIBB Capital', base: 'neto', tasa: 0.01 }
 
 export const PERFILES_RETENCION = [
@@ -50,7 +50,7 @@ export const PERFILES_RETENCION = [
     { clave: 'iibb_sf', etiqueta: 'Retención IIBB Santa Fe', base: 'total', tasa: 0.045 },
   ] },
   { clave: 'ministerio', nombre: 'Ministerio de Salud', patron: /MINISTERIO DE SALUD/i, obras: ['649'], retenciones: [
-    { ...GAN, base: 'total' }, // sus facturas no traen IVA: Ganancias da 2,0% del total en los recibos
+    { ...GAN, base: 'total' }, // sus facturas no traen IVA: Ganancias va sobre el total
     { clave: 'iibb_sf', etiqueta: 'Retención IIBB Santa Fe', base: 'total', tasa: 0.045 },
   ] },
   { clave: 'gigared', nombre: 'Gigared', patron: /GIGARED/i, obras: ['666'], retenciones: [

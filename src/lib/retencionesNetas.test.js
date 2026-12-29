@@ -21,7 +21,7 @@ test('una venta de NEC pasa a su neto: factura menos retenciones menos impuestos
   assert.equal(m._brutoFC, 121 * M)
   assert.equal(m._retenciones.perfil, 'NEC')
   assert.equal(m._retenciones.fuente, 'estandar')
-  assert.equal(m._retenciones.totalRetenido, 23.551 * M)
+  assert.equal(m._retenciones.totalRetenido, 24.551 * M)
   assert.equal(m._retenciones.retenciones.length, 4)
   assert.equal(original.montoEfectivo, 121 * M) // el original no se toca
   assert.equal(original._retenciones, undefined)
@@ -37,10 +37,10 @@ test('no se aplican retenciones a lo ya cobrado, a lo que ya pasó, a lo "no se 
   assert.equal(netas([necFC({ id: 'g', fecha_pago: '2026-11-25' })])[0]._brutoFC, 121 * M) // hoy sí
 })
 
-test('un cliente sin perfil usa el general (Ganancias 2% y SUSS 2% del total) y una venta proyectada usa el perfil de su obra', () => {
+test('un cliente sin perfil usa el general (Ganancias 3% y SUSS 2% del total) y una venta proyectada usa el perfil de su obra', () => {
   const [raro] = netas([venta('r', '2026-12-10', 100 * M, { proveedor_cliente: 'CLIENTE DESCONOCIDO' })])
   assert.equal(raro._retenciones.perfilClave, 'general')
-  assert.equal(raro._retenciones.totalRetenido, 4 * M)
+  assert.equal(raro._retenciones.totalRetenido, 5 * M)
   const [proy] = netas([venta('p', '2026-12-10', 121 * M, { categoria: 'venta_proyectada', obras: { codigo: '681' }, _claveFecha: { obra_id: 'o681', periodo: '2026-11-01' } })])
   assert.equal(proy._retenciones.perfil, 'Teledifusora')
 })
@@ -71,9 +71,9 @@ test('claves de los ajustes: factura real por id, venta proyectada por obra + pe
 test('se puede agregar una retención, usar un monto fijo, cambiar el IIBB del banco o sacar todas las retenciones', () => {
   const m = venta('v', '2026-12-10', 121 * M, { proveedor_cliente: 'SILICA NETWORKS ARGENTINA S.A' })
   const ajuste = retenciones => [{ clave: claveAjusteVenta(m), retenciones, banco: null }]
-  assert.equal(netas([m])[0]._retenciones.totalRetenido, 3 * M) // Ganancias 2 + IIBB Capital 1
+  assert.equal(netas([m])[0]._retenciones.totalRetenido, 4 * M) // Ganancias 3 + IIBB Capital 1
   const agregada = netas([m], ajuste([...perfil('silica').retenciones, { clave: 'x', etiqueta: 'IIBB Córdoba', base: 'neto', tasa: 0.02 }]))[0]
-  assert.equal(agregada._retenciones.totalRetenido, 5 * M)
+  assert.equal(agregada._retenciones.totalRetenido, 6 * M)
   const fija = netas([m], ajuste([{ clave: 'f', etiqueta: 'Retención especial', base: 'monto', monto: 750_000 }]))[0]
   assert.equal(fija._retenciones.totalRetenido, 750_000)
   const sinNinguna = netas([m], ajuste([]))[0]
@@ -85,7 +85,7 @@ test('se puede agregar una retención, usar un monto fijo, cambiar el IIBB del b
 test('un ajuste mal guardado se ignora y se usan los valores estándar: nunca desaparece plata', () => {
   const m = necFC()
   const roto = [{ clave: claveAjusteVenta(m), retenciones: [{ foo: 1 }, { etiqueta: '', base: 'neto', tasa: 0.1 }, { etiqueta: 'X', base: 'neto', tasa: 7 }], banco: 'basura' }]
-  assert.equal(netas([m], roto)[0]._retenciones.totalRetenido, 23.551 * M)
+  assert.equal(netas([m], roto)[0]._retenciones.totalRetenido, 24.551 * M)
   assert.equal(normalizarItems('no es lista'), null)
   assert.deepEqual(normalizarItems([{ etiqueta: 'A', base: 'neto', tasa: 0.5 }, { etiqueta: 'B', base: 'monto', monto: -1 }]).map(i => i.etiqueta), ['A'])
   assert.equal(mapaDeAjustes([{ clave: 'cliente:nec', retenciones: [] }, {}]).size, 1)
